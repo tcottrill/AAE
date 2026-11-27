@@ -230,6 +230,64 @@ int pad_hotplug_slot(const bool* slotDemoted, int numSlots, int newRank, bool ne
     return numSlots;
 }
 
+bool pad_leave_out_steam_copy(bool demoted, bool physicalGamepadPresent)
+{
+    return demoted && physicalGamepadPresent;
+}
+
+void pad_stable_identity(uint16_t vid, uint16_t pid, const char* uniq,
+                         const char* name, char* out, size_t outSize)
+{
+    if (!out || outSize == 0) return;
+
+    static const char HEX[] = "0123456789abcdef";
+    char buf[96];
+    size_t n = 0;
+    auto put = [&](char c) { if (n + 1 < sizeof(buf)) buf[n++] = c; };
+
+    put('p'); put('a'); put('d'); put('_');
+    for (int s = 12; s >= 0; s -= 4) put(HEX[(vid >> s) & 0xf]);
+    put('_');
+    for (int s = 12; s >= 0; s -= 4) put(HEX[(pid >> s) & 0xf]);
+    put('_');
+
+    // The unique id when the device has one, else its name. Anything that is
+    // not a letter, digit or '-' becomes '_'.
+    const char* tail = (uniq && uniq[0]) ? uniq : (name ? name : "");
+    for (const char* p = tail; *p; ++p)
+    {
+        const char c = *p;
+        const bool keep = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                          (c >= 'A' && c <= 'Z') || c == '-';
+        put(keep ? c : '_');
+    }
+    buf[n] = 0;
+
+    size_t i = 0;
+    for (; i + 1 < outSize && buf[i]; ++i) out[i] = buf[i];
+    out[i] = 0;
+}
+
+bool pad_legacy_event_identity(const char* identity, int* evnum)
+{
+    static const char PREFIX[] = "_dev_input_event";
+    if (!identity) return false;
+    size_t i = 0;
+    for (; PREFIX[i]; ++i)
+        if (identity[i] != PREFIX[i]) return false;
+
+    const char* d = identity + i;
+    if (!*d) return false;
+    int v = 0;
+    for (; *d; ++d)
+    {
+        if (*d < '0' || *d > '9' || v > 100000) return false;
+        v = v * 10 + (*d - '0');
+    }
+    if (evnum) *evnum = v;
+    return true;
+}
+
 void pad_map_sony_buttons(const uint8_t raw[PAD_SONY_RAW_BUTTONS],
                           uint8_t canonical[PAD_BTN_COUNT])
 {

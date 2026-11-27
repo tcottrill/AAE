@@ -16,9 +16,12 @@
 // pokey_sh_update() drains completed audio into the existing mixer stream.
 #include "c012294_interface.h"
 #include "pokey_timebase.h"
+#include "pcb_audio.h"
 #include "mixer.h"
 #include "sys_log.h"
 #include "cpu_control.h"
+#include "timing_probe.h"
+#include "machine_clock.h"
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
@@ -51,6 +54,8 @@ struct ChipSlot {
 	int            mixer_ch = -1;
 	uint64_t       missing_samples = 0;
 	int16_t        last_sample = 0;
+	int16_t        dac_curve[PCB_CURVE_SIZE] = {}; // this board's DAC levels, if it has its own
+	PcbFilterState filter = {};      // this board's filters after the pin
 };
 
 POKEYinterface* g_intf = nullptr;
@@ -127,10 +132,13 @@ void host_serial_out(void* ctx, uint8_t d)
 // ---------------------------------------------------------------------------
 
 // Monotonic CPU cycle count. get_exact_cyclecount() is a per-frame counter
-// (zeroed by cpu_clear_cyclecount_eof()), so it sawtooths; rebase it onto
+// (reset by cpu_clear_cyclecount_eof()), so it sawtooths; rebase it onto
 // completed frames times cycles-per-frame so a once-per-frame reader (the
 // Asteroids Deluxe self-test reads RANDOM once per frame) still sees time
-// advance. Intra-frame deltas are unchanged.
+// advance. Intra-frame deltas are unchanged. This is exact because the
+// scheduler carries each frame's overshoot into the next frame's count
+// (cpu_run / cpu_clear_cyclecount_eof): a frame that ran 25,203 of 25,200
+// cycles starts the next one at 3.
 uint64_t now_cpu_cycles(int cpu, bool frame_end)
 {
 	const int fps = (Machine && Machine->gamedrv && Machine->gamedrv->fps > 0)
@@ -147,11 +155,13 @@ uint64_t now_cpu_cycles(int cpu, bool frame_end)
 // first call (pokey_sh_start runs before the CPU cores exist, so the stamp
 // cannot be taken there; the core is held in init mode until the first
 // access, so nothing is lost by waiting). Backward time -- a machine reset
-// or frame-counter rebase -- charges nothing.
-void catch_up(int i, bool frame_end = false)
+// or frame-counter rebase -- charges nothing. stop_short leaves that many of
+// the elapsed clocks unrun and returns how many it held back, for a caller
+// that has something to do on the last clock (pokey_write_early).
+uint32_t catch_up(int i, bool frame_end = false, uint32_t stop_short = 0)
 {
 	ChipSlot& s = g_slot[i];
-	if (s.external) return;
+	if (s.external) return 0;
 	if (s.cpu < 0) {
 		s.cpu = get_active_cpu();
 		if (s.cpu < 0) s.cpu = 0;
@@ -166,14 +176,18 @@ void catch_up(int i, bool frame_end = false)
 	}
 	if (now <= s.last_cycles) {
 		s.last_cycles = now;
-		return;
+		return 0;
 	}
 	const uint64_t elapsed = now - s.last_cycles;
 	s.last_cycles = now;
 	const uint64_t cpu_hz = (uint64_t)Machine->gamedrv->cpu[s.cpu].cpu_freq;
 	const uint32_t clocks = pokey_clocks_elapsed(elapsed, s.chip.base_clock, cpu_hz, &s.remainder);
-	if (clocks) ad_pokey_advance(&s.chip, clocks);
-	if (g_trace && clocks) std::fprintf(g_trace, "A %d %u\n", i, clocks);
+	const uint32_t held = clocks < stop_short ? clocks : stop_short;
+	const uint32_t run = clocks - held;
+	if (run) ad_pokey_advance(&s.chip, run);
+	tprobe::pokey_advance(i, run);
+	if (g_trace && run) std::fprintf(g_trace, "A %d %u\n", i, run);
+	return held;
 }
 
 // ---------------------------------------------------------------------------
@@ -194,6 +208,7 @@ void write_chip(int chip, int offset, int data)
 	if (chip >= g_num) return;
 	catch_up(chip);
 	if (g_trace) std::fprintf(g_trace, "W %d %d %d\n", chip, offset & 0x0F, data & 0xFF);
+	tprobe::pokey_write(chip, offset, data);
 	ad_pokey_write(&g_slot[chip].chip, (uint8_t)(offset & 0x0F), (uint8_t)data);
 }
 
@@ -235,6 +250,13 @@ int pokey_sh_start(POKEYinterface* intf)
 	const bool force_oneclock = oneclock && *oneclock == '1';
 	if (force_oneclock) LOG_INFO("POKEY: quiet-clock stepping disabled (AAE_POKEY_ONECLOCK)");
 
+	// Board profiles are off: their curves and filters took Space Duel far below
+	// the other games. Every game uses the default profile, the core's own curve
+	// at one shared level. The schematic data stays in pcb_audio.cpp.
+	static constexpr bool use_board_profiles = false;
+	const PcbAudio* board = pcb_audio_find(use_board_profiles ? Machine->gamedrv->name : nullptr);
+	LOG_INFO("POKEY: PCB audio profile \"%s\"", board->name);
+
 	for (int i = 0; i < g_num; ++i) {
 		ChipSlot& s = g_slot[i];
 		s.index = i;
@@ -258,17 +280,29 @@ int pokey_sh_start(POKEYinterface* intf)
 		// The existing mixer consumes a fixed integer block each frame.
 		// Match its effective sample count rather than accumulate fractional
 		// frame surplus in the chip queue (identical to config rate at 60 Hz).
-		ad_pokey_init(&s.chip, (uint32_t)intf->clock,
+		// The driver states the board's POKEY clock; mclock scales it with the
+		// rest of the machine when DISPLAY SYNC underclocks the board
+		// (machine_clock.h). 1.0 for every other game.
+		ad_pokey_init(&s.chip, (uint32_t)mclock::scaled_hz(intf->clock),
 		             (uint32_t)(g_buffer_len * Machine->gamedrv->fps));
 		if (force_oneclock) ad_pokey_set_quiet_skip(&s.chip, false);
-		// The chip's DAC curve is built in; this is the playback stage after it:
-		// 20 Hz DC removal at unity gain. Level against samples is the user's
-		// CHIP VOLUME / SAMPLE VOLUME (mixer_groups.h), not a constant here.
-		ad_pokey_set_measured_audio(&s.chip, 20.0, 1.0);
+		// What this game's PCB does to the pin comes from pcb_audio.cpp: its DAC
+		// curve, then its filters. A board with filters removes its own DC, so
+		// the core's DC removal is off; a game with no board data keeps the
+		// core's 20 Hz. Level against samples is the user's CHIP VOLUME /
+		// SAMPLE VOLUME (mixer_groups.h), not a constant here.
+		const PcbChip* pcb = pcb_audio_chip(board, i);
+		ad_pokey_set_measured_audio(&s.chip, pcb->num_filters ? 0.0 : 20.0, 1.0);
+		if (pcb_audio_build_curve(pcb, s.dac_curve))
+			ad_pokey_set_dac_table(&s.chip, s.dac_curve);
+		pcb_filter_init(&s.filter, pcb, (double)(g_buffer_len * Machine->gamedrv->fps));
 		// The static mask is unused while the pin reader below is installed;
 		// $FF (every line still counting) is the core's own default.
 		ad_pokey_set_allpot(&s.chip, 0xFF);
 		ad_pokey_set_pot_lines(&s.chip, host_pot_lines, &s);
+		// The pins depend only on the live count and on driver inputs, which
+		// cannot move during one catch-up, so slow scans can skip between counts.
+		ad_pokey_set_pot_lines_stable(&s.chip, true);
 		s.host.ctx           = &s;
 		s.host.raise_irq     = host_raise_irq;
 		s.host.serial_in     = host_serial_in;
@@ -327,6 +361,7 @@ void pokey_sh_update(void)
 		ChipSlot& s = g_slot[i];
 		const int got = ad_pokey_audio_read(&s.chip, s.buffer, g_buffer_len);
 		if (g_trace) std::fprintf(g_trace, "F %d %d\n", i, got);
+		pcb_filter_run(&s.filter, s.buffer, got);
 		if (got) s.last_sample = s.buffer[got - 1];
 		if (got < g_buffer_len) {
 			if (!s.missing_samples)
@@ -386,6 +421,25 @@ void pokey1_w(int o, int d) { write_chip(0, o, d); }
 void pokey2_w(int o, int d) { write_chip(1, o, d); }
 void pokey3_w(int o, int d) { write_chip(2, o, d); }
 void pokey4_w(int o, int d) { write_chip(3, o, d); }
+
+// A board whose POKEY clock runs at twice the CPU's can strobe a write on the
+// mid-cycle clock as well, before the CPU drives the data bus: POKEY then takes
+// early_data one clock before the real write. See drivers/warlord.cpp.
+void pokey_write_early(int chip, int offset, int early_data, int data)
+{
+	if (chip < 0 || chip >= g_num) return;
+	const uint32_t held = catch_up(chip, false, 1);
+	ChipSlot& s = g_slot[chip];
+	const uint8_t reg = (uint8_t)(offset & 0x0F);
+	if (held) {
+		if (g_trace) std::fprintf(g_trace, "W %d %d %d\n", chip, reg, early_data & 0xFF);
+		ad_pokey_write(&s.chip, reg, (uint8_t)early_data);
+		ad_pokey_advance(&s.chip, held);
+		if (g_trace) std::fprintf(g_trace, "A %d %u\n", chip, held);
+	}
+	if (g_trace) std::fprintf(g_trace, "W %d %d %d\n", chip, reg, data & 0xFF);
+	ad_pokey_write(&s.chip, reg, (uint8_t)data);
+}
 
 int quad_pokey_r(int offset)
 {

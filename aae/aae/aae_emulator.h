@@ -22,6 +22,14 @@ void emulator_request_switch(int gameNum);
 // -----------------------------------------------------------------------------
 int  get_exit_confirm_status();
 int  get_exit_confirm_selection();
+// EXIT GAME / EXIT AAE chosen in the menu: closes the menu, then does what
+// Cancel does with the menu closed -- back to the game list from a game
+// launched from it, otherwise exit (through the confirm dialog if enabled).
+void emulator_exit_from_menu();
+// Pause or resume the running game (and its audio). The menu's PAUSE GAME
+// row uses this; the pause key and chords are ignored while the menu is open
+// so that a key being bound is not also taken as "pause".
+void emulator_set_paused(int on);
 // -----------------------------------------------------------------------------
 // GUI mode detection
 // Returns true when the currently running "game" is the GUI frontend driver.

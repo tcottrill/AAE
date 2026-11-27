@@ -26,13 +26,18 @@ constexpr int   kDefaultMode       = kModeOff;
 constexpr float kDefaultPaperWhite = 150.0f;
 constexpr float kDefaultBeamPeak   = 1000.0f;
 constexpr float kDefaultBeamCurve  = 2.0f;
-constexpr float kDefaultShotBoost  = 2.0f;
+constexpr float kDefaultShotBoost  = 1.5f;
 
 // Highlight curve exponent range. A high exponent keeps mid-intensity beams
 // at their SDR level and gives the expansion only to beams near maximum
 // intensity, which still land on the beam peak.
 constexpr float kCurveMin = 0.5f;
 constexpr float kCurveMax = 16.0f;
+
+// Beam peak range in nits. The floor is low enough for a display whose real
+// peak is under the maximum it reports (the reported value cannot be trusted).
+constexpr float kBeamPeakMin = 200.0f;
+constexpr float kBeamPeakMax = 4000.0f;
 
 // ST.2084 inverse EOTF: absolute luminance in nits (clamped 0..10000) -> 0..1.
 inline float PqEncode(float nits)
@@ -85,6 +90,32 @@ inline float EffectiveBeamPeak(float beamPeak, float paperWhite, float displayMa
     return (std::max)(p, paperWhite);
 }
 
+// Highest luminance the output may reach: the effective beam peak times the
+// headroom (the SHOT BOOST setting; <= 1 means none), capped at the display
+// maximum when known. Never below the effective beam peak. This is also the
+// MaxCLL / mastering maximum sent as HDR10 metadata. Mirrored by
+// HdrOutputLevels() in sys_vk.cpp.
+inline float EncodeCeiling(float effectivePeak, float headroom, float displayMaxNits)
+{
+    const float h = (headroom > 1.0f) ? headroom : 1.0f;   // NaN -> 1
+    float c = effectivePeak * h;
+    if (displayMaxNits > 0.0f)
+        c = (std::min)(c, displayMaxNits);
+    return (std::max)(c, effectivePeak);
+}
+
+// Overshoot limiter for the brightest channel, in nits. Unchanged up to the
+// beam peak; above it (overlapping beams, boosted shot cores) the value rolls
+// off smoothly toward the ceiling and never passes it. Slope 1 at the peak, so
+// there is no visible step. Mirrors hdr_output_vk.frag; keep in sync.
+inline float SoftLimitNits(float nits, float peak, float ceiling)
+{
+    if (!(nits > peak)) return nits;
+    const float room = ceiling - peak;
+    if (!(room > 0.0f)) return peak;
+    return peak + room * (1.0f - std::exp(-(nits - peak) / room));
+}
+
 // Display-referred scene value -> nits (gamma 2.2, sign preserved).
 inline float SceneToNits(float v, float paperWhite)
 {
@@ -130,7 +161,7 @@ inline Settings ClampSettings(Settings s, float displayMaxNits)
 {
     s.mode       = (std::min)((std::max)(s.mode, kModeOff), kModeOn);
     s.paperWhite = (std::min)((std::max)(s.paperWhite, 80.0f), 500.0f);
-    s.beamPeak   = (std::min)((std::max)(s.beamPeak, 400.0f), 4000.0f);
+    s.beamPeak   = (std::min)((std::max)(s.beamPeak, kBeamPeakMin), kBeamPeakMax);
     if (displayMaxNits > 0.0f) s.beamPeak = (std::min)(s.beamPeak, displayMaxNits);
     s.beamPeak   = (std::max)(s.beamPeak, s.paperWhite);
     s.curve      = (std::min)((std::max)(s.curve, kCurveMin), kCurveMax);

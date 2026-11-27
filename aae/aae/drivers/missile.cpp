@@ -762,7 +762,11 @@ AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_M6502,
-		/*freq*/     1000000,
+		// The board runs the 6502 at 10 MHz / 8 = 1.25 MHz for scanlines
+		// 0-223 and at half that for 224-255 (MAME missile.cpp,
+		// adjust_cpu_speed). This is the frame average, (224 + 16) / 256 of
+		// 1.25 MHz; a PCB measured 1.1724 MHz. The POKEY is a steady 1.25 MHz.
+		/*freq*/     1171875,
 		/*div*/      100,
 		/*ipf*/      4,
 		/*int type*/ INT_TYPE_INT,

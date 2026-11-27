@@ -101,4 +101,24 @@ void beam_build_caps(const BeamLine* lines, int count, float endcapMul, float co
 const std::vector<BeamLine>& beam_get_lines();
 const std::vector<BeamShot>& beam_get_shots();
 
+// ---- Live redraw of a paused game (menu beam tuning) -----------------------
+// A paused game normally shows the picture frozen in the render target. The
+// beam batches are still here though (they are retained until the sim starts
+// its next frame), so the renderers can draw them again every frame, and the
+// line-level settings -- beam width, corner size, smoothing -- then change a
+// paused picture as they are adjusted.
+//
+// The menu switches this on while it is open (beam_set_live_redraw). The
+// renderers ask beam_live_redraw_wanted() on a paused frame: true only when
+// the menu wants it AND there is something retained to draw, so a paused
+// frame can never be cleared to black with nothing to put back.
+void beam_set_live_redraw(bool on);
+bool beam_live_redraw_wanted();
+
+// Beam width is baked into each retained line when it is added. Before a
+// paused redraw, bring the retained game lines to the width now configured.
+// Lines added with their own width (menu text under Vulkan) are left alone.
+// Does nothing when the width has not changed.
+void beam_retune_game_width();
+
 #endif // VECTOR_DRAW_H

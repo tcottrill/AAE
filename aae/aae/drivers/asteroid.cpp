@@ -22,6 +22,8 @@
 #include "mame_late_avgdvg.h"
 #include "old_mame_vecsim_dvg.h"
 #include "config.h"
+#include "machine_clock.h"
+#include "timing_probe.h"
 
 #define MASTER_CLOCK (12096000)
 #define CLOCK_3KHZ   (MASTER_CLOCK / 4096)
@@ -143,18 +145,21 @@ void clock3k_update()
 	THREEKHZ_CLOCK ^= 1;
 }
 
-// NMI rate - DELIBERATELY WRONG. The board's NMI is the 3 kHz clock divided by
-// 12: CLOCK_3KHZ / 12 = 12.096 MHz / 4096 / 12 = 246.09375 Hz (6144 CPU
-// cycles). Every Asteroids / Asteroids Deluxe entry here runs at 60 fps with
-// ipf 4 and this callback firing on every pass, i.e. 240 Hz: exactly four NMIs
-// per presented frame at fixed cycle positions, so the game is frame-locked to
-// the 60 Hz display. That underclocks the game (and its NMI-driven timers) by
-// 2.5% against hardware - a chosen trade for steady 60 fps presentation, not
-// an oversight. The hardware-exact alternative is a periodic
-// timer_set(TIME_IN_HZ(CLOCK_3KHZ / 12.0), CPU0, ...) with ipf 0, as
-// llander.cpp and omegrace.cpp do for their 40 fps entries.
+// NMI rate. The board's NMI is the 3 kHz clock divided by 12:
+// CLOCK_3KHZ / 12 = 12.096 MHz / 4096 / 12 = 246.09375 Hz, one every 6144 CPU
+// cycles. Every Asteroids / Asteroids Deluxe entry here is declared at 60 fps
+// with ipf 4 and this callback on every pass, and the inits call
+// mclock::declare_246hz_board() (machine_clock.h, VIDEO SETUP > DISPLAY SYNC):
+//   - default (lock60): the whole board is underclocked 2.5%, so the CPU runs
+//     1,474,560 Hz, a frame is 24,576 cycles and the four passes are exactly
+//     6144 cycles apart - the board's own NMI spacing, locked to a 60 Hz display;
+//   - board: the CPU runs 1,512,000 Hz and mclock replaces the passes with a
+//     246.09375 Hz timer calling this same function.
+// Before DISPLAY SYNC existed only the NMI was slowed (240 Hz against a
+// full-speed CPU and vector generator: 6300 cycles between NMIs).
 void asteroid_interrupt()
 {
+	tprobe::event('I');
 	// Turn off interrupts if self-test is enabled
 	if (!(readinputportbytag("IN0") & 0x80))
 	{
@@ -684,6 +689,7 @@ void end_astdelux()
 
 int init_asteroid(void)
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEY and every timer
 	//init6502(AsteroidRead, AsteroidWrite, 0x7fff, CPU0);
 
 	asteroid_bank = 0;   // fresh RAM: pages in power-on order
@@ -696,6 +702,7 @@ int init_asteroid(void)
 
 int init_asterock(void)
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede every timer
 	//init6502(AsterockRead, AsteroidWrite, 0x7fff, CPU0);
 
 	asteroid_bank = 0;   // fresh RAM: pages in power-on order
@@ -710,6 +717,7 @@ int init_astdelux(void)
 {
 	int k;
 
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEY and every timer
 	//init6502(AsteroidDeluxeRead, AsteroidDeluxeWrite, 0x7fff, CPU0);
 	asteroid_vg_start();
 	k = pokey_sh_start(&pokey_interface);

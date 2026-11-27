@@ -18,6 +18,8 @@
 #include "aae_mame_driver.h"
 #include "driver_registry.h"    // AAE_REGISTER_DRIVER
 #include "timer.h"
+#include "timing_probe.h"
+#include "machine_clock.h"
 
 #define IN_LEFT	(1 << 0)
 #define IN_RIGHT (1 << 1)
@@ -27,19 +29,20 @@
 #define IN_P1 (1 << 5)
 #define IN_P2 (1 << 6)
 
-// IRQ rate - DELIBERATELY 240 Hz. The board's IRQ is the 3 kHz clock divided
-// by 12: 12.096 MHz / 4096 / 12 = 246.09375 Hz (1.512 MHz / 6144), and the
-// game draws one picture per four IRQs, a 61.5 Hz picture. Black Widow,
-// Gravitar, Space Duel and Lunar Battle all run here at 60 fps with a periodic
-// timer at 240 Hz (init_bwidow / init_spacduel): exactly four IRQs per
-// presented frame (6300 CPU cycles each, 25200 per frame), so the game is
-// frame-locked to the 60 Hz display at the cost of running 2.5% slow - the
-// same chosen trade as Asteroids, Tempest and Quantum, not an oversight.
-// Hardware-exact alternative: TIME_IN_HZ(12096000.0 / 4096 / 12), as the
-// 40 fps games (llander, bzone) do.
+// IRQ rate. The board's IRQ is the 3 kHz clock divided by 12:
+// 12.096 MHz / 4096 / 12 = 246.09375 Hz, one every 6144 cycles of the
+// 1.512 MHz 6502, and the game draws one picture per four IRQs, a 61.5 Hz
+// picture. Black Widow, Gravitar, Space Duel and Lunar Battle always take the
+// IRQ every 6144 CPU cycles here. What varies is DISPLAY SYNC (machine_clock.h,
+// VIDEO SETUP): by default the whole board - CPU, POKEYs, vector generator - is
+// underclocked 2.5% so four IRQs are exactly one 60 Hz frame; "board" runs the
+// real clocks and lets the picture skip. The earlier arrangement, a 240 Hz IRQ
+// against full-speed chips (6300 cycles per IRQ), changed how many POKEY clocks
+// fit between IRQs and made Space Duel's shield sound wrong.
 void bwidow_interrupt(int dummy)
 {
 	//LOG_INFO("BWidow Interrupt");
+	tprobe::event('I');
 	cpu_do_int_imm(CPU0, INT_TYPE_INT);
 }
 
@@ -47,7 +50,12 @@ void bwidow_interrupt(int dummy)
 static struct POKEYinterface pokey_interface =
 {
 	2,	/* 2 chips */
-	1500000,	/* 1.5 MHz??? */
+	// 12.096 MHz / 8 = 1.512 MHz, the same clock as the 6502. It must equal
+	// the CPU's: the games write POTGO and read ALLPOT four CPU cycles later,
+	// and the load lines are up from the fourth POKEY clock. At 1,500,000 that
+	// gap was three clocks on 2.4% of reads, which read the option switches
+	// as $00 (Space Duel self test: a switch flickering).
+	1512000,
 	{ 200, 200 },
 	/* The 8 pot handlers */
 	{ 0, 0 },
@@ -247,10 +255,11 @@ MEM_END
 
 int init_bwidow()
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEYs and every timer
 	pokey_sh_start(&pokey_interface);
 	//init6502(BwidowRead, BwidowWrite, 0xffff, CPU0);
 	avg_start();
-	timer_set(TIME_IN_HZ(240), CPU0, bwidow_interrupt); // 240 by choice, board is 246.09375 - see bwidow_interrupt
+	timer_set(TIME_IN_HZ(mclock::irq_hz()), CPU0, bwidow_interrupt); // every 6144 CPU cycles - see bwidow_interrupt
 
 	er2055_init(&earom);
 	nvram_set_region(earom.rom, sizeof(earom.rom), 0x00);
@@ -261,10 +270,11 @@ int init_bwidow()
 /////////////////// MAIN() for program ///////////////////////////////////////////////////
 int init_spacduel()
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEYs and every timer
 	pokey_sh_start(&pokey_interface);
 	//init6502(SpaceDuelRead, SpaceDuelWrite, 0xffff, CPU0);
 	avg_start();
-	timer_set(TIME_IN_HZ(240), CPU0, bwidow_interrupt); // 240 by choice, board is 246.09375 - see bwidow_interrupt
+	timer_set(TIME_IN_HZ(mclock::irq_hz()), CPU0, bwidow_interrupt); // every 6144 CPU cycles - see bwidow_interrupt
 
 	er2055_init(&earom);
 	nvram_set_region(earom.rom, sizeof(earom.rom), 0x00);
@@ -932,7 +942,7 @@ AAE_DRIVER_ART(0)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/* 1.515 MHz as in legacy block */
-		CPU_M6502, 1515000, 100, 1, INT_TYPE_INT, nullptr,
+		CPU_M6502, 1512000, 100, 1, INT_TYPE_INT, nullptr,   // 12.096 MHz / 8, as the POKEYs (was 1515000)
 		BwidowRead, BwidowWrite,      // uses init_bwidow()
 		nullptr, nullptr, nullptr, nullptr
 	),
@@ -960,7 +970,7 @@ AAE_DRIVER_ART(0)
 
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
-		CPU_M6502, 1515000, 100, 1, INT_TYPE_INT, nullptr,
+		CPU_M6502, 1512000, 100, 1, INT_TYPE_INT, nullptr,   // 12.096 MHz / 8, as the POKEYs (was 1515000)
 		BwidowRead, BwidowWrite,      // uses init_bwidow()
 		nullptr, nullptr, nullptr, nullptr
 	),
@@ -989,7 +999,7 @@ AAE_DRIVER_ART(0)
 
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
-		CPU_M6502, 1515000, 100, 1, INT_TYPE_INT, nullptr,
+		CPU_M6502, 1512000, 100, 1, INT_TYPE_INT, nullptr,   // 12.096 MHz / 8, as the POKEYs (was 1515000)
 		BwidowRead, BwidowWrite,      // uses init_bwidow()
 		nullptr, nullptr, nullptr, nullptr
 	),

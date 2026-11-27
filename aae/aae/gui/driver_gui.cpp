@@ -33,6 +33,7 @@
 // -----------------------------------------------------------------------------
 
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cctype>
@@ -50,6 +51,12 @@
 #include "menu.h"
 #include "controller_help.h"
 #include "game_list.h"
+#include "frontend_core.h"    // fe:: the game list shared by every frontend style
+#include "frontend_wheel.h"   // the WHEEL style
+#include "frontend_deck.h"    // the DECK style
+#include "frontend_video.h"   // fevid:: preview clips
+#include "frontend_history.h" // fehist::wait at shutdown
+#include "config.h"           // config.gui_style
 #include "emu_vector_draw.h"
 #include "opengl_renderer.h"  // g_proj
 #include "MathUtils.h"        // aae::math::value_ptr
@@ -298,26 +305,6 @@ static const char* gui_samples[] =
 // GUI State
 // =============================================================================
 
-// Game selection list (registry-backed, circular doubly-linked)
-static GameList  s_gameList;
-
-// gui_vector_only filter: keep only drivers whose video hardware is the vector
-// generator. The test is derived from the driver itself rather than a name
-// list, so raster drivers added later are excluded automatically and a new
-// vector clone appears automatically - nothing here to maintain as the driver
-// table grows. The "gui" driver is itself VIDEO_TYPE_VECTOR, so it survives
-// and the s_guiDriverIndex skip below keeps working unchanged.
-//
-// GUI-only: launching by name from the command line, -listallgames and
-// list_all_roms all read aae::AllDrivers() directly and stay complete.
-static bool keep_vector_only(const AAEDriver* d)
-{
-	return d && (d->video_attributes & VIDEO_TYPE_VECTOR) != 0;
-}
-static const GameNode* s_selection = nullptr;
-static int       s_guiDriverIndex = -1;  // Registry index of the GUI driver (to skip)
-static int       s_lastPlayedGameNum = -1;  // Persists until program restart
-
 // Ship glyph idle animation
 static int   s_rotationCount = 0;
 static int   s_rotLeft = kRotIdle;   // Left glyph rotation angle
@@ -352,6 +339,108 @@ struct ShotState
 
 static ShotState s_shot = {};
 
+// Quick launch, used by every style except CLASSIC (which has the shot
+// animation above): -1 when idle, otherwise the frame of the flourish.
+static int s_quickLaunch = -1;
+static int s_quickTarget = 0;
+
+// Start a game: record it as played (play count, recently played, remembered
+// selection -- frontend_core) and ask the emulator to switch to it.
+static void launchGame(int gameNum)
+{
+	const auto& reg = aae::AllDrivers();
+	const char* nm = (gameNum >= 0 && gameNum < (int)reg.size() &&
+		reg[gameNum] && reg[gameNum]->name) ? reg[gameNum]->name : "INVALID";
+	LOG_INFO("GUI: request switch -> %d (%s)", gameNum, nm);
+
+	fe::note_played(gameNum);
+	emulator_request_switch(gameNum);
+}
+
+// ---- Preview clip (WHEEL style) --------------------------------------------
+// The selected game's clip starts once the selection has rested on it for
+// kPreviewDwellFrames, so scrolling through the list does not open a file
+// per row. s_previewShowing is set by the overlay stage when a frame was
+// actually drawn, and read by the next frame's wheel_draw.
+static constexpr int kPreviewDwellFrames = 30;
+static int  s_dwellGame = -1;
+static int  s_dwellFrames = 0;
+static bool s_previewShowing = false;
+
+static void updatePreviewClip()
+{
+	const GameNode* sel = fe::selected();
+	const int game = sel ? sel->gameNum : -1;
+
+	if (game != s_dwellGame || s_quickLaunch >= 0)
+	{
+		s_dwellGame = game;
+		s_dwellFrames = 0;
+		fevid::play("");
+		return;
+	}
+	if (s_dwellFrames > kPreviewDwellFrames) return;
+	if (++s_dwellFrames != kPreviewDwellFrames) return;
+
+	// Its own clip, else its own snapshot, else its parent set's clip, else
+	// the parent's snapshot (fevid::find_media). A clone names its parent in
+	// its driver record.
+	const auto& reg = aae::AllDrivers();
+	if (game < 0 || game >= (int)reg.size() || !reg[game] || !reg[game]->name) return;
+	fevid::show_for(reg[game]->name, driver_parent_archive(reg[game]));
+}
+
+void frontend_overlay_draw()
+{
+	s_previewShowing = false;
+	const bool deck = (config.gui_style == fe::STYLE_DECK);
+	if ((config.gui_style != fe::STYLE_WHEEL && !deck) || s_quickLaunch >= 0) return;
+	if (controller_help_active() || first_run_notice_active()) return;
+
+	// Each style has its own preview box.
+	const float boxCx = deck ? kDeckPreviewCx : kWheelPreviewCx;
+	const float boxCy = deck ? kDeckPreviewCy : kWheelPreviewCy;
+	const float boxW  = deck ? kDeckPreviewW  : kWheelPreviewW;
+	const float boxH  = deck ? kDeckPreviewH  : kWheelPreviewH;
+
+	const uint32_t* px = nullptr;
+	int w = 0, h = 0;
+	if (!fevid::lock_frame(&px, &w, &h)) return;
+
+	// A panel is up over the frontend (the settings menu, or the exit
+	// dialog): draw nothing here. The picture itself would be hidden by the
+	// panel's backdrop, but the frame is made of vector strokes, and strokes
+	// are drawn after every filled panel, so it showed through on top of the
+	// menu. The preview still counts as showing, so the placeholder shape
+	// does not pop up behind the panel either.
+	if (get_menu_status() || get_exit_confirm_status())
+	{
+		fevid::unlock_frame();
+		s_previewShowing = true;
+		return;
+	}
+
+	// Fit the clip inside the preview box, keeping its own shape (vertical
+	// games come out tall and narrow).
+	const float aspect = (float)w / (float)h;
+	float dw = boxW, dh = boxW / aspect;
+	if (dh > boxH) { dh = boxH; dw = boxH * aspect; }
+
+	gui_image_draw(boxCx, boxCy, dw, dh, px, w, h);
+	fevid::unlock_frame();
+
+	// A vector frame around it, a little outside the picture.
+	const float l = boxCx - dw * 0.5f - 5.0f, r = boxCx + dw * 0.5f + 5.0f;
+	const float b = boxCy - dh * 0.5f - 5.0f, t = boxCy + dh * 0.5f + 5.0f;
+	const rgb_t frame = MAKE_RGBA(95, 208, 255, 255);
+	VF.DrawLine(l, b, r, b, frame);
+	VF.DrawLine(r, b, r, t, frame);
+	VF.DrawLine(r, t, l, t, frame);
+	VF.DrawLine(l, t, l, b, frame);
+
+	s_previewShowing = true;
+}
+
 struct GuiInputState {
 	bool start;
 	bool help;
@@ -359,6 +448,8 @@ struct GuiInputState {
 	bool nextItem;
 	bool prevLetter;
 	bool nextLetter;
+	bool filter;      // Button 2: next list (all / favourites / recently played)
+	bool favorite;    // Button 3: mark or unmark the selected game
 };
 
 static GuiInputState s_in = {};
@@ -476,23 +567,6 @@ static void drawTitle()
 	}
 }
 
-// Advance to the next node in direction, skipping the GUI driver entry.
-static const GameNode* advanceSkippingGui(const GameNode* node, bool forward)
-{
-	if (!node) return nullptr;
-	const GameNode* n = forward ? node->next : node->prev;
-	if (s_guiDriverIndex >= 0 && n && n->gameNum == s_guiDriverIndex)
-		n = forward ? n->next : n->prev;
-	return n;
-}
-
-// Get the uppercase first letter of a node's display name ('\0' if empty).
-static char nodeFirstLetter(const GameNode* n)
-{
-	if (!n || n->displayName.empty()) return '\0';
-	return (char)std::toupper((unsigned char)n->displayName[0]);
-}
-
 // Clamp an int to [lo, hi].
 static int clampInt(int val, int lo, int hi)
 {
@@ -562,12 +636,13 @@ static void updateGlyphAnimation()
 
 static void updateShotAnimation()
 {
-	if (!s_shot.active || !s_selection) return;
+	const GameNode* sel = fe::selected();
+	if (!s_shot.active || !sel) return;
 
 	// Draw the spinning selected title (in the current batch)
 	VF.PrintCentered((int)(kSelectedY - (s_shot.textRotation * 8.0f)),
 		RGB_YELLOW, s_shot.textScale * kSelectedScale,
-		s_shot.textRotation, s_selection->description.c_str());
+		s_shot.textRotation, sel->description.c_str());
 
 	// Force the idle glyphs into their converge animation
 	s_rotationCount = kRotResetTicks;
@@ -621,15 +696,7 @@ static void updateShotAnimation()
 	// Animation complete - request game switch
 	if (s_shot.textScale > kMaxScale)
 	{
-		const auto& reg = aae::AllDrivers();
-		const char* nm = (s_shot.targetGame >= 0 &&
-			s_shot.targetGame < (int)reg.size() &&
-			reg[s_shot.targetGame] && reg[s_shot.targetGame]->name)
-			? reg[s_shot.targetGame]->name : "INVALID";
-		LOG_INFO("GUI: request switch -> %d (%s)", s_shot.targetGame, nm);
-
-		s_lastPlayedGameNum = s_shot.targetGame;
-		emulator_request_switch(s_shot.targetGame);
+		launchGame(s_shot.targetGame);
 		s_shot.reset();
 		return;
 	}
@@ -641,52 +708,8 @@ static void updateShotAnimation()
 	if (s_shot.frame == 4) sample_start(6, 5, 0);
 }
 
-// Implement letter-group jumping: skip to the next/previous entry whose first letter differs
-//
-static const GameNode* jumpToPrevLetterGroup(const GameNode* start)
-{
-	if (!start) return nullptr;
-	const char curLetter = nodeFirstLetter(start);
-	const GameNode* n = start->prev;
-
-	while (n && n != start) {
-		if (s_guiDriverIndex >= 0 && n->gameNum == s_guiDriverIndex) {
-			n = n->prev; continue;
-		}
-
-		char letter = nodeFirstLetter(n);
-		if (letter != curLetter) {
-			// Found a different letter - walk to the first entry in that letter group.
-			while (n->prev && n->prev != start) {
-				if (s_guiDriverIndex >= 0 && n->prev->gameNum == s_guiDriverIndex) break;
-				if (nodeFirstLetter(n->prev) != letter) break;
-				n = n->prev;
-			}
-			break;
-		}
-		n = n->prev;
-	}
-	return n;
-}
-
-static const GameNode* jumpToNextLetterGroup(const GameNode* start)
-{
-	if (!start) return nullptr;
-	const char curLetter = nodeFirstLetter(start);
-	const GameNode* n = start->next;
-
-	while (n && n != start) {
-		if (s_guiDriverIndex >= 0 && n->gameNum == s_guiDriverIndex) {
-			n = n->next; continue;
-		}
-		if (nodeFirstLetter(n) != curLetter) break;
-		n = n->next;
-	}
-	return n;
-}
-
 // =============================================================================
-// Game List Display
+// Game List Display (CLASSIC style)
 // =============================================================================
 static void drawGameList()
 {
@@ -695,7 +718,19 @@ static void drawGameList()
 	// Animated title with color cycling and flash sweep
 	drawTitle();
 
-	if (!s_selection) { VF.End(); return; }
+	const GameNode* sel = fe::selected();
+	if (!sel) { VF.End(); return; }
+
+	// Button 2 steps through the lists. When the list is not ALL GAMES, say
+	// which one it is and how many games it holds: FAVOURITES or RECENTLY
+	// PLAYED with one game in it otherwise looks like a broken list.
+	if (fe::filter() != fe::FILTER_ALL)
+	{
+		char listLine[96];
+		snprintf(listLine, sizeof(listLine), "%s   %d   -   BUTTON 2 FOR NEXT LIST",
+			fe::filter_name(), fe::count());
+		VF.PrintCentered(kTitleY - 40, RGB_YELLOW, 1.5f, listLine);
+	}
 
 	// Draw filled highlight bar behind the selected title
 	VF.DrawQuad((float)(kScreenW / 2), (float)kSelectedY + kSelBarYOffset,
@@ -705,29 +740,25 @@ static void drawGameList()
 	// Long game names marquee-scroll inside the highlight bar instead of
 	// overflowing it (kMarqueeFieldSel keeps the text within the bar edges).
 	if (!s_shot.active)
-		VF.PrintMarqueeCentered(kSelectedY, kMarqueeFieldSel, RGB_SOFTRED, kSelectedScale, 0.0f, s_selection->description.c_str());
+		VF.PrintMarqueeCentered(kSelectedY, kMarqueeFieldSel, RGB_SOFTRED, kSelectedScale, 0.0f, sel->description.c_str());
 
-	// Draw surrounding entries above and below
-	int visibleCount = 1;
+	// Draw surrounding entries above and below. With a list shorter than the
+	// screen, stop before a game would appear twice.
+	const long cur = fe::cursor();
+	const int  n = fe::count();
 	int offset = kLineSpacing;
-	const GameNode* fwd = s_selection;
-	const GameNode* bwd = s_selection;
 
 	for (int row = 1; row < kVisibleRows + 1; ++row)
 	{
-		if ((int)s_gameList.size() > visibleCount + 1)
+		if (2 * row - 1 < n)
 		{
-			fwd = advanceSkippingGui(fwd, true);
-			if (fwd)
+			if (const GameNode* fwd = fe::at(cur + row))
 				VF.PrintClippedCentered(kSelectedY - offset, kMarqueeFieldList, RGB_WHITE, kListScale, fwd->description.c_str());
-			visibleCount++;
 		}
-		if ((int)s_gameList.size() > visibleCount)
+		if (2 * row < n)
 		{
-			bwd = advanceSkippingGui(bwd, false);
-			if (bwd)
+			if (const GameNode* bwd = fe::at(cur - row))
 				VF.PrintClippedCentered(kSelectedY + offset, kMarqueeFieldList, RGB_WHITE, kListScale, bwd->description.c_str());
-			visibleCount++;
 		}
 		offset += kLineSpacing;
 	}
@@ -771,6 +802,12 @@ static void pollInput()
 	bool logicPrevLetter = config.flip_gui_controls ? rawUp : rawLeft;
 	bool logicNextLetter = config.flip_gui_controls ? rawDown : rawRight;
 
+	// While the list is being scrolled, sideways does nothing: an analogue
+	// stick held up or down drifts left and right, and a letter jump in the
+	// middle of scrolling throws the list somewhere else.
+	if (logicPrevItem || logicNextItem)
+		logicPrevLetter = logicNextLetter = false;
+
 	// 3. Apply the timing effects (Repeat vs Single Pulse) using the API from inptport.h
 	s_in.prevItem = Check_Input(JOY_INPUT_UP, logicPrevItem);
 	s_in.nextItem = Check_Input(JOY_INPUT_DOWN, logicNextItem);
@@ -782,6 +819,10 @@ static void pollInput()
 
 	// Controller guide (Button4 = Joy Fire4 = Y)
 	s_in.help = (in0 & 0x10) != 0;
+
+	// Button 2 = next list, Button 3 = favourite (single pulse per press)
+	s_in.filter   = (in0 & 0x04) != 0;
+	s_in.favorite = (in0 & 0x08) != 0;
 }
 
 static void processLogic()
@@ -789,17 +830,76 @@ static void processLogic()
 	if (s_in.help)
 		controller_help_open();
 
-	if (s_in.start && s_selection && !s_shot.active)
+	const GameNode* sel = fe::selected();
+	const bool launching = s_shot.active || s_quickLaunch >= 0;
+
+	if (s_in.start && sel && !launching)
 	{
-		s_shot.reset();
-		s_shot.active = true;
-		s_shot.targetGame = s_selection->gameNum;
+		if (config.gui_style == fe::STYLE_CLASSIC)
+		{
+			// CLASSIC: the ships fire on the title and it explodes.
+			s_shot.reset();
+			s_shot.active = true;
+			s_shot.targetGame = sel->gameNum;
+		}
+		else
+		{
+			// Other styles: a short flourish, then straight in.
+			s_quickLaunch = 0;
+			s_quickTarget = sel->gameNum;
+			sample_start(5, 5, 0);
+		}
 	}
 
-	if (s_in.prevItem)   s_selection = advanceSkippingGui(s_selection, false);
-	if (s_in.nextItem)   s_selection = advanceSkippingGui(s_selection, true);
-	if (s_in.prevLetter) s_selection = jumpToPrevLetterGroup(s_selection);
-	if (s_in.nextLetter) s_selection = jumpToNextLetterGroup(s_selection);
+	// The quick launch has committed to a game; the list holds still.
+	if (s_quickLaunch >= 0) return;
+
+	if (s_in.prevItem)   fe::move(-1);
+	if (s_in.nextItem)   fe::move(1);
+
+	// DECK: the same controls as the other styles. Button 2 steps to the next
+	// tab (it is "next list" everywhere else too), left and right jump by
+	// letter. Tabs were on left/right at first: an analogue stick pushed up or
+	// down leans sideways easily, and that kept changing tab by accident.
+	// Button 3 is the favourite toggle in every style.
+	if (config.gui_style == fe::STYLE_DECK)
+	{
+		if (s_in.prevLetter) fe::jump_letter(-1);
+		if (s_in.nextLetter) fe::jump_letter(1);
+		if (s_in.filter)
+		{
+			fe::cycle_tab(1);
+			sample_start(2, 2, 0);
+		}
+		if (s_in.favorite)
+		{
+			if (const GameNode* g = fe::selected())
+			{
+				fe::toggle_favorite(g->gameNum);
+				sample_start(2, 2, 0);
+			}
+		}
+		return;
+	}
+
+	if (s_in.prevLetter) fe::jump_letter(-1);
+	if (s_in.nextLetter) fe::jump_letter(1);
+
+	// Button 2 steps through ALL GAMES / FAVOURITES / RECENTLY PLAYED;
+	// button 3 marks or unmarks the selected game as a favourite.
+	if (s_in.filter && !s_shot.active)
+	{
+		fe::cycle_filter();
+		sample_start(2, 2, 0);
+	}
+	if (s_in.favorite && !s_shot.active)
+	{
+		if (const GameNode* g = fe::selected())
+		{
+			fe::toggle_favorite(g->gameNum);
+			sample_start(2, 2, 0);
+		}
+	}
 }
 
 // =============================================================================
@@ -824,44 +924,13 @@ int init_gui()
 	fillStars(s_stars, kNumStars);
 	initStarGPU();
 
-	// Build selection list from the driver registry.
-	{
-		const auto& reg = aae::AllDrivers();
-		s_guiDriverIndex = -1;
-		for (int i = 0; i < (int)reg.size(); ++i)
-		{
-			if (reg[i] && reg[i]->name && std::strcmp(reg[i]->name, "gui") == 0)
-			{
-				s_guiDriverIndex = i;
-				break;
-			}
-		}
-		s_gameList.build(reg, config.gui_vector_only ? keep_vector_only : nullptr);
-		if (config.gui_vector_only)
-			LOG_INFO("GUI list: gui_vector_only on - listing %d of %d drivers",
-				(int)s_gameList.size(), (int)reg.size());
-		s_selection = s_gameList.head();
-		if (s_selection && s_guiDriverIndex >= 0 && s_selection->gameNum == s_guiDriverIndex)
-			s_selection = s_selection->next;
-
-		// Restore selection to the last-played game (persists until program restart).
-		if (s_lastPlayedGameNum >= 0)
-		{
-			const GameNode* n = s_gameList.head();
-			const GameNode* start = n;
-			if (n) do
-			{
-				if (n->gameNum == s_lastPlayedGameNum)
-				{
-					s_selection = n;
-					break;
-				}
-				n = n->next;
-			} while (n && n != start);
-		}
-	}
+	// Build the game list (shared by every frontend style) and put the
+	// selection back on the last game played or selected -- remembered across
+	// runs in frontend.cfg.
+	fe::core_init();
 
 	s_shot.reset();
+	s_quickLaunch = -1;
 	s_titleHue = kTitleHueMin;
 	s_flashPos = -1.0f;
 	s_flashCooldown = 120;
@@ -891,18 +960,70 @@ void run_gui()
 	// 1. Poll the inputs and resolve flip settings
 	pollInput();
 
-	// 2. Apply logical actions to the menu
+	// 2. Apply logical actions to the shared game list
 	processLogic();
+	fe::tick();
 
-	// 3. Update visuals (which safely consume the polled logical actions)
-	updateGlyphAnimation();
-	if (!guideUp)
-		drawGameList();
+	// 3. Draw in the selected style (aae.ini [main] gui_style, FRONTEND STYLE
+	//    in the menu). The list, favourites and launch are the same for all.
+	if (config.gui_style == fe::STYLE_WHEEL)
+	{
+		if (s_in.prevItem || s_in.nextItem || s_in.prevLetter || s_in.nextLetter)
+			sample_start(2, 2, 0);
+
+		updatePreviewClip();
+
+		if (!guideUp)
+		{
+			VF.Begin();
+			drawTitle();
+			wheel_draw(s_quickLaunch, s_previewShowing);
+			VF.End();
+		}
+	}
+	else if (config.gui_style == fe::STYLE_DECK)
+	{
+		if (s_in.prevItem || s_in.nextItem || s_in.prevLetter || s_in.nextLetter)
+			sample_start(2, 2, 0);
+
+		updatePreviewClip();
+
+		if (!guideUp)
+		{
+			VF.Begin();
+			// The launch flourish is the same one the WHEEL uses.
+			if (s_quickLaunch >= 0) wheel_draw(s_quickLaunch, false);
+			else                    deck_draw(s_previewShowing);
+			VF.End();
+		}
+	}
+	else
+	{
+		// CLASSIC: the original centred list with the two ships.
+		fevid::play("");    // no preview box in this style
+		updateGlyphAnimation();
+		if (!guideUp)
+			drawGameList();
+	}
+
+	// Quick launch (every style but CLASSIC, which has its own animation).
+	if (s_quickLaunch >= 0 && ++s_quickLaunch > kWheelLaunchFrames)
+	{
+		s_quickLaunch = -1;
+		launchGame(s_quickTarget);
+	}
 }
 
 void end_gui()
 {
 	LOG_INFO("EXITING GUI");
+	fevid::shutdown();      // stop the preview clip's decoder thread
+	// Join the history.xml reader. Its std::thread is a static object: left
+	// joinable, its destructor calls std::terminate when the program exits,
+	// which on Linux aborts after "Shutdown: complete". The entries it read
+	// stay loaded, and the file is not read again.
+	fehist::wait();
+	s_dwellGame = -1;
 	sample_stop(1);
 	gui_points_shutdown();
 }

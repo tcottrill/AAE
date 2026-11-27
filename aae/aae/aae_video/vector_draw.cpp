@@ -270,6 +270,31 @@ void beam_shutdown() {
     progLine = progJoin = progShot = 0;
 }
 
+// ---- Live redraw of a paused game (see vector_draw.h) ----------------------
+// The half-width the retained game lines were last added with.
+static float s_bakedGameHalf = -1.0f;
+static bool  s_liveRedraw = false;
+
+void beam_set_live_redraw(bool on) { s_liveRedraw = on; }
+
+bool beam_live_redraw_wanted() {
+    return s_liveRedraw && (!g_lines.empty() || !g_shots.empty());
+}
+
+void beam_retune_game_width() {
+    const float want = config.linewidth * 0.5f;
+    if (s_bakedGameHalf <= 0.0f || want == s_bakedGameHalf) return;
+
+    // Game lines are exactly the ones carrying the baked width; anything
+    // added with its own width has a different value and is not touched.
+    for (BeamLine& l : g_lines)
+        if (l.half == s_bakedGameHalf) l.half = want;
+    for (auto& kv : g_verts)
+        if (kv.second.half == s_bakedGameHalf) kv.second.half = want;
+
+    s_bakedGameHalf = want;
+}
+
 // ----------------------------- producer -------------------------------------
 void beam_add_line(float sx, float sy, float ex, float ey, int intensity, rgb_t col,
                    float halfOverride) {
@@ -281,6 +306,7 @@ void beam_add_line(float sx, float sy, float ex, float ey, int intensity, rgb_t 
     vec2 p0(sx, sy), p1(ex, ey);
     // See the header: negative means "use the game beam width".
     float half = (halfOverride >= 0.0f) ? halfOverride : (config.linewidth * 0.5f);
+    if (halfOverride < 0.0f) s_bakedGameHalf = half;   // see beam_retune_game_width
     g_lines.push_back({ p0, p1, half, c });
 
     // Record both endpoints; a vertex shared by 2+ segments becomes a join.

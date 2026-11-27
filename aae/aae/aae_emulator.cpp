@@ -39,6 +39,7 @@
 // AAE headers
 // ---------------------------------------------------------------------------
 #include "aae_emulator.h"
+#include "cab_shift.h"   // CabShiftOut: cabinet Start 1 shift layer (msg_loop)
 #include "aae_mame_driver.h"
 #include "process_result.h"   // exit codes + stderr diagnostics for a launching frontend
 #include "sys_timer.h"
@@ -71,6 +72,7 @@
 #include "driver_registry.h"   // AllDrivers(), FindDriverByName(), AAE_REGISTER_DRIVER
 #include "joystick.h"
 #include "mame_layout.h"
+#include "machine_clock.h"  // DISPLAY SYNC: mclock::begin_game / after_init
 #ifdef _WIN32
 #include "windows_util.h"   // Win32 dialog/monitor helpers
 #else
@@ -1164,6 +1166,7 @@ void run_game(void)
 	}
 
 	// Step 13: Timers (must exist before init_game()).
+	mclock::begin_game();   // DISPLAY SYNC starts at board speed; the driver's init opts in
 	timer_init();
 	did_timer_init = true;
 	if (have_error != 0) goto fail;
@@ -1177,6 +1180,7 @@ void run_game(void)
 	// the previous game must not replay as a command into this one.
 	soundlatch_reset_all();
 	Machine->gamedrv->init_game();
+	mclock::after_init();   // board speed: the 246.09375 Hz interrupt timer (machine_clock.h)
 	did_driver_init = true;
 	if (have_error != 0) goto fail;
 
@@ -1296,12 +1300,26 @@ void msg_loop(void)
 	if (controller_help_active())
 		return;
 
+	// Joystick routes to the menu, pause and back that need no keyboard and
+	// no gamepad chord: a joystick button bound to the function in JOY CONFIG
+	// (GLOBAL), or the cabinet Start 1 shift layer (Start 1 + stick right /
+	// stick down / Start 2 -- see cab_shift.h). Both are polled once here and
+	// give one pulse per press. They are masked while the menu is capturing a
+	// button for a binding, so the button being bound does not also act.
+	osd_ui_joy_poll();
+	osd_cab_shift_poll();
+	const CabShiftOut& cab = *osd_cab_shift();
+	const bool uiJoyBlocked = get_menu_status() && menu_is_polling();
+	const bool joyUiPause  = !uiJoyBlocked && (osd_ui_joy_pressed(IPT_UI_PAUSE) || cab.pause);
+	const bool joyUiMenu   = !uiJoyBlocked && (osd_ui_joy_pressed(IPT_UI_CONFIGURE) || cab.menu);
+	const bool joyUiCancel = !uiJoyBlocked && (osd_ui_joy_pressed(IPT_UI_CANCEL) || cab.cancel);
+
 	if (osd_key_pressed_memory(OSD_KEY_RESET_MACHINE))
 		cpu_reset(0);
 
-	// Pause: keyboard P  -OR-  joystick Start + Back
+	// Pause: keyboard P  -OR-  joystick Start + Back  -OR-  the routes above
 	if (osd_key_pressed_memory(OSD_KEY_P) ||
-		joystick_check_combo(0, JOY_COMBO_PAUSE))
+		joystick_check_combo(0, JOY_COMBO_PAUSE) || joyUiPause)
 	{
 		if (get_menu_status() == 0)
 		{
@@ -1374,13 +1392,18 @@ void msg_loop(void)
 		// Use Check_Input for proper repeat timing on the stick.
 		// The pad is Player 1's, not raw joy[0] (see osd_menu_joy_index).
 		const JOYSTICK_INFO& mj = joy[osd_menu_joy_index()];
-		const bool joyLeft = Check_Input(JOY_INPUT_LEFT, mj.stick[0].axis[0].d1) != 0;
-		const bool joyRight = Check_Input(JOY_INPUT_RIGHT, mj.stick[0].axis[0].d2) != 0;
+		// osd_menu_dir_pressed also reads the hat on raw (non-gamepad) devices.
+		const bool joyLeft = Check_Input(JOY_INPUT_LEFT, osd_menu_dir_pressed(OSD_JOY_LEFT)) != 0;
+		const bool joyRight = Check_Input(JOY_INPUT_RIGHT, osd_menu_dir_pressed(OSD_JOY_RIGHT)) != 0;
 
 		// A button (0) or Start (7) for select in the confirm dialog.
 		// Start is safe here because the dialog consumes all input this frame.
+		// Not with the cabinet shift layer on, though: there the dialog is
+		// reached by Start 1 + Start 2, button 7 is commonly Start 2, and it is
+		// still held when the dialog appears -- it would confirm YES at once.
+		const bool startSelects = (mj.button[7].b != 0) && !osd_cab_shift_active();
 		const bool joySelect = KeyFlip(JOY_INPUT_SELECT,
-			(mj.button[0].b != 0) || (mj.button[7].b != 0)) != 0;
+			(mj.button[0].b != 0) || startSelects) != 0;
 
 		// Left/Right move the highlight between YES (0) and NO (1).
 		if (osd_key_pressed_memory(OSD_KEY_UI_LEFT) || joyLeft ||
@@ -1412,7 +1435,7 @@ void msg_loop(void)
 
 		// ESC/Cancel or joystick LS+Back always dismisses without exiting.
 		if (osd_key_pressed_memory(OSD_KEY_CANCEL) ||
-			joystick_check_combo(0, JOY_COMBO_ESC))
+			joystick_check_combo(0, JOY_COMBO_ESC) || joyUiCancel)
 		{
 			g_exitConfirmActive = 0;
 		}
@@ -1425,7 +1448,7 @@ void msg_loop(void)
 	// Menu toggle: keyboard Tab (OSD_KEY_CONFIGURE)  -OR-  joystick LS + Start
 	// -------------------------------------------------------------------------
 	if (osd_key_pressed_memory(OSD_KEY_CONFIGURE) ||
-		joystick_check_combo(0, JOY_COMBO_MENU))
+		joystick_check_combo(0, JOY_COMBO_MENU) || joyUiMenu)
 	{
 		int newStatus = get_menu_status() ^ 1;
 		set_menu_status(newStatus);
@@ -1456,7 +1479,7 @@ void msg_loop(void)
 	const bool menuPollingAtStart = get_menu_status() && menu_is_polling();
 
 	if ((!menuPollingAtStart && osd_key_pressed_memory(OSD_KEY_CANCEL)) ||
-		joystick_check_combo(0, JOY_COMBO_ESC))
+		joystick_check_combo(0, JOY_COMBO_ESC) || joyUiCancel)
 	{
 		if (get_menu_status())
 		{
@@ -1537,11 +1560,15 @@ void msg_loop(void)
 		// polling now" so the frame the capture ends (and the frame it starts,
 		// when select begins it mid-block) is ignored too.
 		const JOYSTICK_INFO& mj = joy[osd_menu_joy_index()];
-		const bool padMenuBlocked = menuPollingAtStart || menu_is_polling();
-		const bool joyUp = Check_Input(JOY_INPUT_UP, mj.stick[0].axis[1].d1) != 0 && !padMenuBlocked;
-		const bool joyDown = Check_Input(JOY_INPUT_DOWN, mj.stick[0].axis[1].d2) != 0 && !padMenuBlocked;
-		const bool joyLeft = Check_Input(JOY_INPUT_LEFT, mj.stick[0].axis[0].d1) != 0 && !padMenuBlocked;
-		const bool joyRight = Check_Input(JOY_INPUT_RIGHT, mj.stick[0].axis[0].d2) != 0 && !padMenuBlocked;
+		// cab.swallow: Start 1 is being held as the cabinet shift key. The
+		// stick push that opened the menu (Start 1 + right) is still down
+		// then and must not also change the first row's value.
+		const bool padMenuBlocked = menuPollingAtStart || menu_is_polling() || cab.swallow;
+		// osd_menu_dir_pressed also reads the hat on raw (non-gamepad) devices.
+		const bool joyUp = Check_Input(JOY_INPUT_UP, osd_menu_dir_pressed(OSD_JOY_UP)) != 0 && !padMenuBlocked;
+		const bool joyDown = Check_Input(JOY_INPUT_DOWN, osd_menu_dir_pressed(OSD_JOY_DOWN)) != 0 && !padMenuBlocked;
+		const bool joyLeft = Check_Input(JOY_INPUT_LEFT, osd_menu_dir_pressed(OSD_JOY_LEFT)) != 0 && !padMenuBlocked;
+		const bool joyRight = Check_Input(JOY_INPUT_RIGHT, osd_menu_dir_pressed(OSD_JOY_RIGHT)) != 0 && !padMenuBlocked;
 
 		// A button (0) only for select inside the menu.
 		// Start (7) is intentionally excluded here - it is reserved for the
@@ -1555,6 +1582,16 @@ void msg_loop(void)
 		// Uses KeyFlip so it fires once per press rather than every frame.
 		const bool joyBack = KeyFlip(JOY_INPUT_BACK,
 			mj.button[1].b != 0) != 0 && !padMenuBlocked;
+
+		// Shoulder buttons step through the tabs from anywhere in a tab's
+		// list. Gamepad-class devices only: on an arcade encoder buttons 5
+		// and 6 are ordinary play buttons. A cabinet reaches the tabs by
+		// pushing up past the first row instead.
+		const bool isPad = (mj.is_gamepad != 0);
+		const bool tabPrev = KeyFlip(JOY_INPUT_TAB_PREV, isPad && mj.button[4].b != 0) != 0 && !padMenuBlocked;
+		const bool tabNext = KeyFlip(JOY_INPUT_TAB_NEXT, isPad && mj.button[5].b != 0) != 0 && !padMenuBlocked;
+		if (tabPrev) menu_change_tab(-1);
+		if (tabNext) menu_change_tab(1);
 
 		if (osd_key_pressed_memory_repeat(OSD_KEY_UI_UP, 4) || joyUp)   change_menu_level(0);
 		if (osd_key_pressed_memory_repeat(OSD_KEY_UI_DOWN, 4) || joyDown) change_menu_level(1);
@@ -1634,6 +1671,45 @@ void msg_loop(void)
 				set_menu_status(0);
 			}
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// emulator_exit_from_menu
+// The menu's EXIT GAME / EXIT AAE row. Closes the menu and then does exactly
+// what Cancel does in msg_loop with the menu closed: return to the game list
+// from a game that was launched from it, otherwise exit -- through the YES/NO
+// dialog when confirm_exit is on. It gives a cabinet a way out that needs no
+// key and no chord.
+// ---------------------------------------------------------------------------
+void emulator_set_paused(int on)
+{
+	const int want = on ? 1 : 0;
+	if (paused == want) return;
+	paused = want;
+	if (paused) pause_audio(); else restore_audio();
+}
+
+void emulator_exit_from_menu()
+{
+	set_menu_level_top();
+	set_menu_status(0);
+
+	const int guiIdx = FindGuiGameIndex();
+	const bool wouldExit = (guiIdx < 0 || gamenum == guiIdx || started_from_command_line);
+
+	if (wouldExit && config.confirm_exit)
+	{
+		g_exitConfirmActive = 1;
+		g_exitConfirmSel = 0;  // default highlight: YES
+	}
+	else if (wouldExit)
+	{
+		done = 1;
+	}
+	else
+	{
+		RequestReturnToGui("MENU_EXIT");
 	}
 }
 

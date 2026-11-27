@@ -70,7 +70,12 @@ struct VkContext
     // Levels read by VK_EndFrame's encode pass and the HDR metadata. Set every
     // frame with VK_SetHdrLevels. Like hdrRequest they survive VK_Init.
     float hdrPaperWhite = 150.0f;  // nits that scene value 1.0 maps to
-    float hdrBeamPeak = 1000.0f;    // nits; the encode clamp when the display max is unknown
+    float hdrBeamPeak = 1000.0f;    // nits; the BEAM PEAK setting (capped at the display max in use)
+    float hdrHeadroom = 1.0f;       // ceiling = beam peak in use * this (the SHOT BOOST setting)
+    // What the last vkSetHdrMetadataEXT call carried, so VK_EndFrame re-sends
+    // the metadata only when the levels actually changed. 0 = never sent.
+    float hdrMetaCeiling = 0.0f;
+    float hdrMetaPaperWhite = 0.0f;
 
     // Format of the pass the scene draws into (what subsystems fall back to
     // when no explicit colour format is given). Equals swapchainFormat
@@ -320,8 +325,10 @@ void VK_Shutdown(VkContext& ctx);
 // applies at the next VK_RecreateSwapchain.
 void VK_SetHdrRequest(VkContext& ctx, int mode);
 
-// HDR levels in nits, read by VK_EndFrame. Call once per frame (cheap).
-void VK_SetHdrLevels(VkContext& ctx, float paperWhite, float beamPeak);
+// HDR levels, read by VK_EndFrame. Call once per frame (cheap). paperWhite
+// and beamPeak are nits; headroom (>= 1) sets the output ceiling as a multiple
+// of the beam peak in use. A change also refreshes the HDR10 metadata.
+void VK_SetHdrLevels(VkContext& ctx, float paperWhite, float beamPeak, float headroom);
 
 bool VK_BeginFrame(VkContext& ctx, uint32_t& outImageIndex);
 bool VK_EndFrame(VkContext& ctx, uint32_t imageIndex);

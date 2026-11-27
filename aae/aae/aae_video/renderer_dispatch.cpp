@@ -152,6 +152,16 @@ void gui_points_shutdown()
 	glchain_gui_points_shutdown();
 }
 
+void gui_image_draw(float centerX, float centerY, float width, float height,
+                    const uint32_t* rgba, int imgW, int imgH)
+{
+	if (s_active == RENDERER_VULKAN) {
+		vkchain_gui_draw_image(centerX, centerY, width, height, rgba, imgW, imgH);
+		return;
+	}
+	glchain_gui_draw_image(centerX, centerY, width, height, rgba, imgW, imgH);
+}
+
 void present_blank_frame()
 {
 	if (s_active == RENDERER_VULKAN) { vkchain_present_blank_frame(); return; }

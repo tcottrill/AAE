@@ -4,6 +4,7 @@
 #include "emu_vector_draw.h"
 #include "texture_handler.h"
 #include "mame_vector.h"
+#include "machine_clock.h"   // DISPLAY SYNC: the master clock slows with the rest of the board
 //============================================================================
 // AAE is a poorly written M.A.M.E (TM) derivitave based on early MAME
 // code, 0.29 through .90 mixed with code of my own. This emulator was
@@ -292,7 +293,7 @@ static void dvg_go(int offset, int data)
 	total_length = dvg_generate_vector_list();
 	/* total_length is in fin units of 8 cycles @ 12.096 MHz (see
 	 * dvg_vector_timer). */
-	timer_pulse(TIME_IN_HZ(12096000) * 8 * total_length, CPU0, dvg_clr_busy);
+	timer_pulse(TIME_IN_HZ(12096000 * mclock::scale()) * 8 * total_length, CPU0, dvg_clr_busy);
 }
 
 void vecsim_dvg_go_w(UINT32 address, UINT8 data, struct MemoryWriteByte* psMemWrite)

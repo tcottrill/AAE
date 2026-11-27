@@ -19,7 +19,15 @@
 //                              the recorder writes 0.0/1.0/2.0)
 //   uMaskStrength -> pc.p3.y
 //   uMaskScale    -> pc.p3.z
-// (pc.tint is mono-pass-only and unread here.)
+// (pc.tint.rgb is mono-pass-only and unread here.)
+//
+// HDR (VK only, no GL twin): pc.tint.w = H, the scene value of a full-intensity
+// beam in the source (CrtMonitorParamsVK::hdrScale). The colour vector canvas
+// arrives already highlight-expanded (beams up to H, artwork and UI at <= 1.0),
+// and every step below assumes a 0..1 image. So the input is divided by H, the
+// math runs with 1.0 = beam peak, and the result is multiplied back. The
+// black-level lift is added after that so it stays the SDR amount. H <= 1
+// (SDR, raster games) makes all of it an exact no-op.
 //
 // Mask origin: GL evaluates the mask at raw gl_FragCoord because its monitor
 // pass renders into fbo_mono, which is resized every frame to the ON-SCREEN
@@ -108,9 +116,10 @@ vec3 softPhosphor(vec3 col, vec2 uv, float strength, float scale) {
 
 
 void main(){
+    float H = max(pc.tint.w, 1.0);
     if (pc.p3.w != 0.0) {
-        fragColor = vec4(softPhosphor(texture(uTex, vUV).rgb, vUV,
-                                     pc.p3.y, pc.p3.z), 1.0);
+        fragColor = vec4(softPhosphor(texture(uTex, vUV).rgb / H, vUV,
+                                     pc.p3.y, pc.p3.z) * H, 1.0);
         return;
     }
     vec2  uSrcSize      = pc.p0.xy;
@@ -153,7 +162,7 @@ void main(){
             wsum  += w;
         }
     }
-    vec3 col = acc / wsum;
+    vec3 col = max(acc / (wsum * H), vec3(0.0));
 
     // 2) Beam overdrive, clamped like a saturating phosphor.
     col = min(col * uContrast, vec3(1.0));
@@ -166,7 +175,7 @@ void main(){
                   + textureLod(uTex, vUV + vec2( o.x, -o.y), lod).rgb
                   + textureLod(uTex, vUV + vec2(-o.x,  o.y), lod).rgb
                   + textureLod(uTex, vUV + vec2( o.x,  o.y), lod).rgb;
-        glow *= 0.25;
+        glow = clamp(glow * (0.25 / H), 0.0, 1.0);
         col = 1.0 - (1.0 - col) * (1.0 - glow * uHalation);
     }
 
@@ -220,6 +229,6 @@ void main(){
     }
 
     // 7) Black-level lift last, so the raised background shows the mask too.
-    col += uBright;
+    col = col * H + uBright;
     fragColor = vec4(col, 1.0);
 }

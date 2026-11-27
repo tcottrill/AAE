@@ -19,6 +19,7 @@
 #include "c012294_interface.h"
 #include "timer.h"
 #include "config.h"     // config.debug_profile_code
+#include "machine_clock.h"
 
 
 /*
@@ -60,13 +61,16 @@ unsigned char nv_ram[0x200];
  * as a UINT16 array via quantum_vectorram. */
 static unsigned char quantum_vram[0x2000];
 
-// IRQ1 rate - DELIBERATELY 240 Hz. The board's IRQ is the 3 kHz clock divided
-// by 12: 12.096 MHz / 4096 / 12 = 246.09375 Hz (MAME: CLOCK_3KHZ / 12, with a
-// 60 Hz picture). The entries run 60 fps with ipf 4 and this firing on every
-// pass = 240 Hz, four per presented frame at fixed cycle positions: the same
-// 2.5%-underclocked, frame-locked choice as Asteroids. (It was ipf 3 = 180 Hz,
-// which ran the game ~27% slow.) Hardware-exact alternative: ipf 0 and
-// timer_set(TIME_IN_HZ(12096000.0 / 4096 / 12), CPU0, ...) in init_quantum.
+// IRQ1 rate. The board's IRQ is the 3 kHz clock divided by 12:
+// 12.096 MHz / 4096 / 12 = 246.09375 Hz (MAME: CLOCK_3KHZ / 12), one every
+// 24,576 cycles of the 6.048 MHz 68000. The entries are declared at 60 fps
+// with ipf 4 and this firing on every pass, and init_quantum calls
+// mclock::declare_246hz_board() (machine_clock.h, VIDEO SETUP > DISPLAY SYNC).
+// By default the whole board - CPU, POKEYs, vector generator - is underclocked
+// 2.5%: a frame is 98,304 CPU cycles and the four passes are the board's own
+// 24,576 cycles apart, locked to a 60 Hz display. In "board" mode the clocks
+// are real and mclock replaces the passes with a 246.09375 Hz timer calling
+// this same function. (It was once ipf 3 = 180 Hz, ~27% slow.)
 static int quantum_irq_count = 0;   // debug: IRQs since the last per-second log
 
 void  quantum_interrupt()
@@ -220,6 +224,7 @@ void run_quantum()
 
 int init_quantum()
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEYs and every timer
 	LOG_INFO("Starting Quantum Init");
 	memset(main_ram, 0x00, sizeof(main_ram));
 	memset(quantum_vram, 0x00, sizeof(quantum_vram));

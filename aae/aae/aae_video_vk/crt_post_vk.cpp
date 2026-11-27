@@ -575,7 +575,7 @@ void CrtPostVK::RecordMonitor(VkContext& ctx, VkCommandBuffer cmd, uint32_t fram
     push.p3[0] = p.maskType;  push.p3[1] = p.maskStrength;
     push.p3[2] = p.maskScale; push.p3[3] = p.softPhosphor;
     push.tint[0] = p.tint[0]; push.tint[1] = p.tint[1];
-    push.tint[2] = p.tint[2]; push.tint[3] = 0.0f;
+    push.tint[2] = p.tint[2]; push.tint[3] = p.hdrScale;   // colour pass: HDR scale (mono pass reads rgb only)
 
     DrawQuad_(ctx, cmd, frameIndex, pipe, srcView, srcSampler, push, targetW, targetH);
 }

@@ -112,7 +112,25 @@
     <ClCompile Include="aae\gui\driver_gui.cpp">
       <Filter>Source Files\aae\gui</Filter>
     </ClCompile>
+    <ClCompile Include="aae\gui\frontend_core.cpp">
+      <Filter>Source Files\aae\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\gui\frontend_wheel.cpp">
+      <Filter>Source Files\aae\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\gui\frontend_deck.cpp">
+      <Filter>Source Files\aae\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\gui\frontend_video.cpp">
+      <Filter>Source Files\aae\gui</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\gui\frontend_history.cpp">
+      <Filter>Source Files\aae\gui</Filter>
+    </ClCompile>
     <ClCompile Include="system\input\rawinput.cpp">
+      <Filter>Source Files\system\input</Filter>
+    </ClCompile>
+    <ClCompile Include="system\input\device_names.cpp">
       <Filter>Source Files\system\input</Filter>
     </ClCompile>
     <ClCompile Include="aae\aae_video\mame_layout.cpp">
@@ -315,6 +333,9 @@
     <ClInclude Include="aae\aae_video\gl_texturing.h">
       <Filter>Source Files\aae\aae_video</Filter>
     </ClInclude>
+    <ClInclude Include="aae\joy_row_text.h">
+      <Filter>Source Files\aae</Filter>
+    </ClInclude>
     <ClInclude Include="aae\menu.h">
       <Filter>Source Files\aae</Filter>
     </ClInclude>
@@ -367,6 +388,9 @@
       <Filter>Source Files\aae\gui</Filter>
     </ClInclude>
     <ClInclude Include="system\input\rawinput_win32.h">
+      <Filter>Source Files\system\input</Filter>
+    </ClInclude>
+    <ClInclude Include="system\input\device_names.h">
       <Filter>Source Files\system\input</Filter>
     </ClInclude>
     <ClInclude Include="aae\aae_video\mame_layout.h">

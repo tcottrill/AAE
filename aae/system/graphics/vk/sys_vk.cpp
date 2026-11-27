@@ -176,6 +176,59 @@ static bool PickPhysicalDevice(VkContext& ctx)
 // created by CreateSwapchain, released by DestroySwapchain.
 static HdrOutputVK s_hdr;
 
+// Output levels in nits from the context's HDR settings: the beam peak in use
+// (the setting capped at the display maximum when known, never below paper
+// white) and the absolute ceiling (peak * headroom, same display cap, never
+// below the peak). Same rules as hdr::EffectiveBeamPeak / hdr::EncodeCeiling
+// in aae_video_vk/hdr_math.h (not included here: system code stays free of
+// emulator headers); keep them in sync.
+static void HdrOutputLevels(const VkContext& ctx, float& peak, float& ceiling)
+{
+	peak = ctx.hdrBeamPeak;
+	if (ctx.displayMaxNits > 0.0f && peak > ctx.displayMaxNits)
+		peak = ctx.displayMaxNits;
+	if (peak < ctx.hdrPaperWhite)
+		peak = ctx.hdrPaperWhite;
+
+	ceiling = peak * ((ctx.hdrHeadroom > 1.0f) ? ctx.hdrHeadroom : 1.0f);
+	if (ctx.displayMaxNits > 0.0f && ceiling > ctx.displayMaxNits)
+		ceiling = ctx.displayMaxNits;
+	if (ceiling < peak)
+		ceiling = peak;
+}
+
+// HDR10 static metadata (optional, VK_EXT_hdr_metadata): BT.2020 primaries,
+// D65 white, mastering maximum and MaxCLL = the encode ceiling (nothing
+// brighter is ever output), MaxFALL = paper white (a full white raster screen;
+// vector frames average far lower). Sent at swapchain creation and again from
+// VK_EndFrame whenever the levels change, so the display is never told a range
+// the picture has left. No swapchain rebuild is needed for it. A no-op when
+// the extension is not on the device.
+static void ApplyHdrMetadata(VkContext& ctx)
+{
+	if (!ctx.hdrActive || !ctx.vkSetHdrMetadataEXT_ || !ctx.swapchain)
+		return;
+
+	float peak = 0.0f, ceiling = 0.0f;
+	HdrOutputLevels(ctx, peak, ceiling);
+
+	VkHdrMetadataEXT md{ VK_STRUCTURE_TYPE_HDR_METADATA_EXT };
+	md.displayPrimaryRed = { 0.708f, 0.292f };
+	md.displayPrimaryGreen = { 0.170f, 0.797f };
+	md.displayPrimaryBlue = { 0.131f, 0.046f };
+	md.whitePoint = { 0.3127f, 0.3290f };
+	md.maxLuminance = ceiling;
+	md.minLuminance = 0.0f;
+	md.maxContentLightLevel = ceiling;
+	md.maxFrameAverageLightLevel = (ctx.hdrPaperWhite < ceiling) ? ctx.hdrPaperWhite : ceiling;
+	ctx.vkSetHdrMetadataEXT_(ctx.device, 1, &ctx.swapchain, &md);
+
+	ctx.hdrMetaCeiling = ceiling;
+	ctx.hdrMetaPaperWhite = ctx.hdrPaperWhite;
+	LOG_INFO("HDR metadata: MaxCLL=%.0f MaxFALL=%.0f (beam peak in use %.0f, display max %.0f)",
+		md.maxContentLightLevel, md.maxFrameAverageLightLevel, peak, ctx.displayMaxNits);
+}
+
 // -----------------------------------------------------------------------------
 // Swapchain creation
 // -----------------------------------------------------------------------------
@@ -458,26 +511,8 @@ static bool CreateSwapchain(VkContext& ctx)
 	if (ctx.vkCreateSwapchainKHR_(ctx.device, &sci, nullptr, &ctx.swapchain) != VK_SUCCESS)
 		return false;
 
-	// Mastering metadata (optional, VK_EXT_hdr_metadata): BT.2020 primaries, D65
-	// white, max luminance = beam peak (capped at the display maximum when
-	// known). Skipped silently when the extension is not on the device.
-	if (ctx.hdrActive && ctx.vkSetHdrMetadataEXT_)
-	{
-		float peak = ctx.hdrBeamPeak;
-		if (ctx.displayMaxNits > 0.0f && peak > ctx.displayMaxNits)
-			peak = ctx.displayMaxNits;
-
-		VkHdrMetadataEXT md{ VK_STRUCTURE_TYPE_HDR_METADATA_EXT };
-		md.displayPrimaryRed = { 0.708f, 0.292f };
-		md.displayPrimaryGreen = { 0.170f, 0.797f };
-		md.displayPrimaryBlue = { 0.131f, 0.046f };
-		md.whitePoint = { 0.3127f, 0.3290f };
-		md.maxLuminance = peak;
-		md.minLuminance = 0.0f;
-		md.maxContentLightLevel = peak;
-		md.maxFrameAverageLightLevel = ctx.hdrPaperWhite;
-		ctx.vkSetHdrMetadataEXT_(ctx.device, 1, &ctx.swapchain, &md);
-	}
+	// A new swapchain carries no metadata: always send it (see ApplyHdrMetadata).
+	ApplyHdrMetadata(ctx);
 
 	// Images
 	uint32_t scCount = 0;
@@ -605,10 +640,12 @@ bool VK_Init(VkContext& ctx, IPresentSurface& present, bool enableValidation, bo
 	const int savedHdrRequest = ctx.hdrRequest;
 	const float savedPaperWhite = ctx.hdrPaperWhite;
 	const float savedBeamPeak = ctx.hdrBeamPeak;
+	const float savedHeadroom = ctx.hdrHeadroom;
 	ctx = VkContext{};
 	ctx.hdrRequest = savedHdrRequest;
 	ctx.hdrPaperWhite = savedPaperWhite;
 	ctx.hdrBeamPeak = savedBeamPeak;
+	ctx.hdrHeadroom = savedHeadroom;
 	ctx.present = &present;
 	ctx.vsync = vsync;
 
@@ -1380,10 +1417,11 @@ void VK_SetHdrRequest(VkContext& ctx, int mode)
 	ctx.hdrRequest = (mode < 0) ? 0 : (mode > 2 ? 2 : mode);
 }
 
-void VK_SetHdrLevels(VkContext& ctx, float paperWhite, float beamPeak)
+void VK_SetHdrLevels(VkContext& ctx, float paperWhite, float beamPeak, float headroom)
 {
 	ctx.hdrPaperWhite = paperWhite;
 	ctx.hdrBeamPeak = beamPeak;
+	ctx.hdrHeadroom = (headroom > 1.0f) ? headroom : 1.0f;   // NaN -> 1
 }
 
 void VK_Shutdown(VkContext& ctx)
@@ -1597,7 +1635,7 @@ bool VK_BeginFrame(VkContext& ctx, uint32_t& outImageIndex)
 
 	// Per-frame debug logging from the donor bring-up; re-enable locally when
 	// debugging frame issues. (s_traceCount stops incrementing at 5, so this
-	// <= 5 check was true every frame and flooded systemlog.txt.)
+	// <= 5 check was true every frame and flooded aae_log.txt.)
 	//if (s_traceCount <= 5)
 	//{
 	//	LOG_INFO("VK_BeginFrame: acquired imageIndex=%u (fi=%u, acquireResult=%d, swapchainImages.size=%zu)",
@@ -1984,8 +2022,15 @@ bool VK_EndFrame(VkContext& ctx, uint32_t imageIndex)
 			VK_IMAGE_LAYOUT_UNDEFINED,
 			VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-		const float maxNits = (ctx.displayMaxNits > 0.0f) ? ctx.displayMaxNits : ctx.hdrBeamPeak;
-		s_hdr.RecordEncode(ctx, cmd, imageIndex, ctx.hdrPaperWhite, maxNits);
+		// Full beams land on the beam peak in use; anything above it (beam
+		// overlap, boosted shots) rolls off toward the ceiling in the encode
+		// shader. The metadata follows the same ceiling: re-send it when the
+		// levels moved (a menu adjustment), not every frame.
+		float peakNits = 0.0f, ceilNits = 0.0f;
+		HdrOutputLevels(ctx, peakNits, ceilNits);
+		if (ceilNits != ctx.hdrMetaCeiling || ctx.hdrPaperWhite != ctx.hdrMetaPaperWhite)
+			ApplyHdrMetadata(ctx);
+		s_hdr.RecordEncode(ctx, cmd, imageIndex, ctx.hdrPaperWhite, peakNits, ceilNits);
 	}
 
 	if (trace) LOG_INFO("VK_EndFrame: step 3 - about to barrier COLOR->PRESENT on scImg=%p", (void*)scImg);

@@ -306,7 +306,8 @@ UINT8 joystick_read(void)
 	const char* tag = MUX_VAL ? "ANALOGX" : "ANALOGY";
 	UINT32 analog = (port_tag_to_index(tag) != -1) ? readinputportbytag(tag) : 0;
 
-	return ((analog << 4) - xval) < 0x800;
+	/* the analog port is 12-bit, as in MAME (0x200-0xe00, centre 0x800) */
+	return (analog - xval) < 0x800;
 }
 
 void run_cinemat(void)
@@ -808,9 +809,7 @@ PORT_BIT(0x04, IP_ACTIVE_LOW, IPT_BUTTON1 | IPF_PLAYER2)
 PORT_BIT(0x08, IP_ACTIVE_LOW, IPT_BUTTON3 | IPF_PLAYER2)
 PORT_BIT(0x10, IP_ACTIVE_LOW, IPT_BUTTON1 | IPF_PLAYER1)
 PORT_BIT(0x20, IP_ACTIVE_LOW, IPT_BUTTON3 | IPF_PLAYER1)
-PORT_DIPNAME(0x40, 0x40, DEF_STR(Unknown))
-PORT_DIPSETTING(0x40, DEF_STR(Off))
-PORT_DIPSETTING(0x00, DEF_STR(On))
+PORT_BITX(0x40, IP_ACTIVE_LOW, 0, "Reset Playfield", OSD_KEY_R, IP_JOY_NONE) /* momentary button, as current MAME */
 PORT_BIT(0x80, IP_ACTIVE_LOW, IPT_COIN1)
 
 PORT_START("INPUTS") /* inputs high */
@@ -1033,11 +1032,11 @@ PORT_BIT(0x0300, IP_ACTIVE_LOW, IPT_UNUSED)
 PORT_BITX(0x0400, IP_ACTIVE_HIGH, IPT_SERVICE, "Test Mode (reset with START held)", OSD_KEY_F2, IP_JOY_NONE)
 PORT_BIT(0xf800, IP_ACTIVE_LOW, IPT_UNUSED)
 
-PORT_START("ANALOGX") /* analog stick X */
-PORT_ANALOG(0xff, 0x80, IPT_AD_STICK_X, 100, 5, 0x20, 0xe0)
+PORT_START("ANALOGX") /* analog stick X: 12-bit as MAME (0x200-0xe00); key step 80 keeps the old 8-bit speed */
+PORT_ANALOG(0xfff, 0x800, IPT_AD_STICK_X, 100, 80, 0x200, 0xe00)
 
-PORT_START("ANALOGY")/* analog stick Y */
-PORT_ANALOG(0xff, 0x80, IPT_AD_STICK_Y, 100, 5, 0x20, 0xe0)
+PORT_START("ANALOGY") /* analog stick Y */
+PORT_ANALOG(0xfff, 0x800, IPT_AD_STICK_Y, 100, 80, 0x200, 0xe00)
 
 INPUT_PORTS_END
 
@@ -1135,11 +1134,11 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
    IPF_CENTER is the old-core PORT_RESET: the value is this frame's delta. */
 	PORT_ANALOG(0xff, 0x00, IPT_DIAL | IPF_CENTER, 100, 10, 0x00, 0xff)
 
-	PORT_START("GEAR") /* fake - gear shift (in5), bit layout as MAME 0.159 */
-	PORT_BITX(0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN | IPF_PLAYER2, "1st gear", IP_KEY_DEFAULT, IP_JOY_DEFAULT)
+	PORT_START("GEAR") /* fake - gear shift (in5); stick directions as current MAME */
+	PORT_BITX(0x01, IP_ACTIVE_LOW, IPT_JOYSTICK_UP | IPF_PLAYER2, "1st gear", IP_KEY_DEFAULT, IP_JOY_DEFAULT)
 	PORT_BITX(0x02, IP_ACTIVE_LOW, IPT_JOYSTICK_LEFT | IPF_PLAYER2, "2nd gear", IP_KEY_DEFAULT, IP_JOY_DEFAULT)
 	PORT_BITX(0x04, IP_ACTIVE_LOW, IPT_JOYSTICK_RIGHT | IPF_PLAYER2, "3rd gear", IP_KEY_DEFAULT, IP_JOY_DEFAULT)
-	PORT_BITX(0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_UP | IPF_PLAYER2, "4th gear", IP_KEY_DEFAULT, IP_JOY_DEFAULT)
+	PORT_BITX(0x08, IP_ACTIVE_LOW, IPT_JOYSTICK_DOWN | IPF_PLAYER2, "4th gear", IP_KEY_DEFAULT, IP_JOY_DEFAULT)
 	PORT_BIT(0xf0, IP_ACTIVE_LOW, IPT_UNUSED)
 	INPUT_PORTS_END
 
@@ -1151,23 +1150,27 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 
 	INPUT_PORTS_START(sundance)
 	PORT_START("SWITCHES")
-	PORT_DIPNAME(0x03, 0x02, "Time")
-	PORT_DIPSETTING(0x00, "0:45/coin")
-	PORT_DIPSETTING(0x02, "1:00/coin")
-	PORT_DIPSETTING(0x01, "1:30/coin")
-	PORT_DIPSETTING(0x03, "2:00/coin")
+	// Every switch read in the ROM is listed and was run in the Sundance
+	// disassembly (C:\Source2026\Sundance Disassembly, docs/SUNDANCE_DIPS.md).
+	// $03: time per coin, v = 2*($01) + ($02); read at $0345-$0360.
+	PORT_DIPNAME(0x03, 0x02, "Time per Coin")
+	PORT_DIPSETTING(0x00, "0:45")
+	PORT_DIPSETTING(0x02, "1:00")
+	PORT_DIPSETTING(0x01, "1:30")
+	PORT_DIPSETTING(0x03, "2:00")
+	// $04: language; read at $0E36, $104D, $118B.
 	PORT_DIPNAME(0x04, 0x00, DEF_STR(Language))
-	PORT_DIPSETTING(0x04, DEF_STR(Japanese))
 	PORT_DIPSETTING(0x00, DEF_STR(English))
-	// Verified by disassembling the ROM (DIP reads at $02A8, $02E3, $1075):
-	// with 0x08 clear START2 needs two coins' worth of time banked and takes
-	// both; set, one coin starts a 2-player game. It only shows with one coin
-	// banked and START2 pressed (the ready prompt reads "1 PLAYER" instead of
+	PORT_DIPSETTING(0x04, DEF_STR(Japanese))
+	// $08: price of a 2-player game; read at $02A8, $02E3, $1075. Clear,
+	// START2 needs two coins' worth of time banked and takes both; set, one
+	// coin starts a 2-player game. It only shows with one coin banked and
+	// START2 pressed (the ready prompt reads "1 PLAYER" instead of
 	// "1-2 PLAYER"), which is why MAME notes it as "doesn't work".
 	PORT_DIPNAME(0x08, 0x08, DEF_STR(Coinage))
 	PORT_DIPSETTING(0x08, "1 coin/2 players")
 	PORT_DIPSETTING(0x00, "2 coins/2 players")
-	// 0x10, 0x20, 0x40 are never read anywhere in the ROM.
+	// $10, $20, $40 are never read anywhere in the ROM.
 	PORT_DIPNAME(0x10, 0x10, DEF_STR(Unused))
 	PORT_DIPSETTING(0x10, DEF_STR(Off))
 	PORT_DIPSETTING(0x00, DEF_STR(On))
@@ -1179,23 +1182,26 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	PORT_DIPSETTING(0x00, DEF_STR(On))
 	PORT_BIT(0x80, IP_ACTIVE_LOW, IPT_COIN1)
 
-	PORT_START("INPUTS") /* inputs */
-	PORT_BIT(0x8000, IP_ACTIVE_LOW, IPT_UNUSED) /* player 1 motion */
-	PORT_BIT(0x4000, IP_ACTIVE_LOW, IPT_UNUSED) /* player 2 motion */
-	PORT_BIT(0x2000, IP_ACTIVE_LOW, IPT_UNUSED) /* player 1 motion */
-	PORT_BIT(0x1000, IP_ACTIVE_LOW, IPT_UNUSED) /* player 2 motion */
-	PORT_BIT(0x0800, IP_ACTIVE_LOW, IPT_UNUSED) /* 2 suns */
-	PORT_BIT(0x0400, IP_ACTIVE_LOW, IPT_UNUSED) /* player 1 motion */
-	PORT_BIT(0x0200, IP_ACTIVE_LOW, IPT_UNUSED) /* player 2 motion */
-	PORT_BIT(0x0100, IP_ACTIVE_LOW, IPT_UNUSED) /* player 1 motion */
-	PORT_BIT(0x0080, IP_ACTIVE_LOW, IPT_BUTTON1 | IPF_PLAYER1)
-	PORT_BIT(0x0040, IP_ACTIVE_LOW, IPT_UNUSED) /* 4 suns */
-	PORT_BIT(0x0020, IP_ACTIVE_LOW, IPT_UNUSED) /* Grid */
-	PORT_BIT(0x0010, IP_ACTIVE_LOW, IPT_UNUSED) /* 3 suns */
-	PORT_BIT(0x0008, IP_ACTIVE_LOW, IPT_START2)
+	PORT_START("INPUTS") /* bit n = CCPU input n; names from the Sundance disassembly */
+	/* Pad bits are read through sundance_port_map from PAD1 / PAD2, never from here. */
+	PORT_BIT(0x0001, IP_ACTIVE_LOW, IPT_UNUSED) /* player 1 pad, code bit A */
+	PORT_BIT(0x0002, IP_ACTIVE_LOW, IPT_BUTTON1 | IPF_PLAYER1) /* player 1 sunburst (BUTTONS, $0631) */
 	PORT_BIT(0x0004, IP_ACTIVE_LOW, IPT_START1)
-	PORT_BIT(0x0002, IP_ACTIVE_LOW, IPT_BUTTON1 | IPF_PLAYER2)
-	PORT_BIT(0x0001, IP_ACTIVE_LOW, IPT_UNUSED) /* player 2 motion */
+	PORT_BIT(0x0008, IP_ACTIVE_LOW, IPT_START2)
+	PORT_BITX(0x0010, IP_ACTIVE_LOW, 0, "3 Suns", OSD_KEY_STOP, IP_JOY_NONE) /* panel button */
+	PORT_BITX(0x0020, IP_ACTIVE_LOW, 0, "Grid", OSD_KEY_G, IP_JOY_NONE) /* panel button: grid zoom */
+	PORT_BITX(0x0040, IP_ACTIVE_LOW, 0, "4 Suns", OSD_KEY_SLASH, IP_JOY_NONE) /* panel button */
+	/* player 2 sunburst (BUTTON2, $0646). Key V, not the P2 Button 1 default A:
+	   A is also P2 Pad 4, and the newest pad key wins, so every throw went to square 4. */
+	PORT_BITX(0x0080, IP_ACTIVE_LOW, IPT_BUTTON1 | IPF_PLAYER2, IP_NAME_DEFAULT, OSD_KEY_V, IP_JOY_DEFAULT)
+	PORT_BIT(0x0100, IP_ACTIVE_LOW, IPT_UNUSED) /* player 2 pad, code bit D */
+	PORT_BIT(0x0200, IP_ACTIVE_LOW, IPT_UNUSED) /* player 1 pad, code bit D */
+	PORT_BIT(0x0400, IP_ACTIVE_LOW, IPT_UNUSED) /* player 2 pad, code bit A */
+	PORT_BITX(0x0800, IP_ACTIVE_LOW, 0, "2 Suns", OSD_KEY_COMMA, IP_JOY_NONE) /* panel button */
+	PORT_BIT(0x1000, IP_ACTIVE_LOW, IPT_UNUSED) /* player 1 pad, code bit B */
+	PORT_BIT(0x2000, IP_ACTIVE_LOW, IPT_UNUSED) /* player 2 pad, code bit B */
+	PORT_BIT(0x4000, IP_ACTIVE_LOW, IPT_UNUSED) /* player 1 pad, code bit C */
+	PORT_BIT(0x8000, IP_ACTIVE_LOW, IPT_UNUSED) /* player 2 pad, code bit C */
 
 	PORT_START("PAD1")
 	PORT_BITX(0x0001, IP_ACTIVE_HIGH, IPT_BUTTON1 | IPF_PLAYER1, "P1 Pad 1", OSD_KEY_7_PAD, IP_JOY_NONE)
@@ -1541,7 +1547,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	PORT_BIT(0xff, IP_ACTIVE_LOW, IPT_UNUSED)
 
 	PORT_START("DIAL")/* fake (in4) */
-	PORT_ANALOG(0xff, 0x80, IPT_DIAL, 100, 5, 0x00, 0xff)
+	PORT_ANALOG(0xff, 0x80, IPT_DIAL | IPF_REVERSE, 100, 5, 0x00, 0xff) /* PORT_REVERSE as MAME */
 	INPUT_PORTS_END
 
 	/***************************************************************************

@@ -1127,7 +1127,9 @@ void render_ui_overlays(int winW, int winH, bool fboSpace)
 	// ride the deferred beam queue and would be recorded AFTER the guide's
 	// backdrop, stamping PAUSED on top of it (GL flushes immediately and is
 	// merely dimmed pointlessly under the opaque backdrop).
-	if ((paused || get_menu_status()) && !controller_help_active())
+	// Also skipped while the menu's live tuning strip is up: the whole point
+	// of the strip is to see the picture at its true brightness.
+	if ((paused || get_menu_status()) && !controller_help_active() && !menu_live_strip_active())
 	{
 		if (vk)
 			vkchain_ui_dim_quad(127);
@@ -1190,6 +1192,9 @@ void render_ui_overlays(int winW, int winH, bool fboSpace)
 
 		VF.Begin();
 
+		// Same backdrop and outline as the menu (menu.h).
+		menu_draw_panel(192.0f, 290.0f, 832.0f, 500.0f);
+
 		{
 			const char* strTitle = "EXIT GAME?";
 			const float pitchTitle = VF.GetStringPitch(strTitle, scTitle, 0);
@@ -1201,7 +1206,10 @@ void render_ui_overlays(int winW, int winH, bool fboSpace)
 		VF.Print(xNo, (int)yOptions, (sel == 1) ? colSelected : colUnselected, scOption, strNo);
 
 		{
-			const char* strHint = "LEFT / RIGHT to choose ENTER OR A to confirm  ESC to cancel";
+			// Worded for a control panel: BTN1 is the first button (A on
+			// a pad, Enter on a keyboard). There is no cancel button here;
+			// choosing NO is the way back.
+			const char* strHint = "LEFT / RIGHT CHOOSE     BTN1 CONFIRM";
 			const float pitchHint = VF.GetStringPitch(strHint, scHint, 0);
 			const float xHint = centerX - (pitchHint / 2.0f);
 			VF.Print(xHint, (int)yHint, RGB_CYAN, scHint, strHint);
@@ -1276,7 +1284,13 @@ void glchain_set_render()
 	}
 	// Only clear the frame if the game is actively running!
 	// This preserves the last frame in memory for the background while paused/in-menu.
-	if (!paused)
+	// Exception: a paused VECTOR game with the menu open is redrawn from its
+	// retained beam batches every frame (glchain_render), so that beam
+	// settings change the paused picture as they are adjusted. That needs a
+	// clean target; beam_live_redraw_wanted() is only true when there is
+	// something retained to draw back into it.
+	if (!paused ||
+		((Machine->drv->video_attributes & VIDEO_TYPE_VECTOR) && beam_live_redraw_wanted()))
 	{
 		glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1313,6 +1327,19 @@ void glchain_render()
 			raster_poly_update();
 			sc->Render();
 		}
+	}
+	else if ((Machine->drv->video_attributes & VIDEO_TYPE_VECTOR) && beam_live_redraw_wanted())
+	{
+		// Paused with the menu open: draw the retained beam batches again
+		// (set_render cleared the target for this). Width is baked into the
+		// lines, so bring it up to date first; corner size and smoothing are
+		// applied inside beam_draw_all. The MAME display list is empty while
+		// paused, so there is no vector_update and nothing to clear.
+		beam_retune_game_width();
+		aae::math::mat4 proj = aae::math::ortho(0.0f, 1024.0f, 0.0f, 1024.0f);
+		beam_draw_all(proj);
+		if (config.shots_textured)
+			draw_textured_shots(proj);
 	}
 
 	// ALWAYS composite the layers. This applies game_rect boundaries and
@@ -2118,6 +2145,67 @@ void glchain_present_blank_frame()
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
 	glchain_swap_buffers();
+}
+
+// ---------------------------------------------------------------------------
+// glchain_gui_draw_image - the GL half of gui_image_draw (opengl_renderer.h).
+//
+// One texture, refilled with the caller's RGBA picture every call, drawn as a
+// quad in the 1024x768 UI space. Meant for the overlay stage (video_loop),
+// where VF text is drawn with a 1024x768 ortho stretched over whatever
+// viewport is current; using the same ortho here puts the picture exactly
+// where VF coordinates say, whichever target (window or the square FBO) the
+// overlay is going to.
+// ---------------------------------------------------------------------------
+static GLuint s_guiImageTex = 0;
+static int    s_guiImageW = 0, s_guiImageH = 0;
+
+void glchain_gui_draw_image(float centerX, float centerY, float width, float height,
+                            const uint32_t* rgba, int imgW, int imgH)
+{
+	if (!rgba || imgW <= 0 || imgH <= 0) return;
+
+	glActiveTexture(GL_TEXTURE0);
+	if (!s_guiImageTex)
+	{
+		glGenTextures(1, &s_guiImageTex);
+		glBindTexture(GL_TEXTURE_2D, s_guiImageTex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		s_guiImageW = s_guiImageH = 0;
+	}
+	glBindTexture(GL_TEXTURE_2D, s_guiImageTex);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+
+	if (imgW != s_guiImageW || imgH != s_guiImageH)
+	{
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, imgW, imgH, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+		s_guiImageW = imgW;
+		s_guiImageH = imgH;
+	}
+	else
+	{
+		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, imgW, imgH, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	}
+
+	// drawTexturedQuad reads g_proj and, with no program bound, uses the
+	// basic textured shader. VF may have left its own program bound.
+	const aae::math::mat4 savedProj = g_proj;
+	g_proj = aae::math::ortho(0.0f, 1024.0f, 0.0f, 768.0f);
+	glUseProgram(0);
+	glDisable(GL_BLEND);            // the picture is opaque
+
+	// The picture's first row is its top: flip_v puts row 0 at the top edge.
+	drawTexturedQuad(centerX - width * 0.5f, centerX + width * 0.5f,
+		centerY - height * 0.5f, centerY + height * 0.5f, true);
+
+	unbind_shader();
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	g_proj = savedProj;
 }
 
 // ---------------------------------------------------------------------------

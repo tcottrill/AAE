@@ -4,8 +4,13 @@
 // above 1.0 allowed) and writes PQ-encoded BT.2020 to the 10-bit swapchain.
 //
 //   lin  = sign(v) * pow(abs(v), 2.2)
-//   nits = lin * paperWhite, clamped 0..maxNits
+//   nits = max(lin * paperWhite, 0)
+//   overshoot limit: the brightest channel is unchanged up to peakNits and
+//     rolls off toward ceilNits above it (overlapping beams, boosted shots);
+//     all three channels are scaled together, so the hue is kept.
 //   BT.709 -> BT.2020 primaries, then ST.2084 (PQ) inverse EOTF.
+//
+// The limiter mirrors hdr::SoftLimitNits (hdr_math.h); keep them in sync.
 //
 // The PQ constants mirror hdr_math.h (hdr::PqEncode); keep them in sync.
 #version 450
@@ -14,7 +19,8 @@ layout(set = 0, binding = 0) uniform sampler2D uScene;
 
 layout(push_constant) uniform Push {
     float paperWhite;   // nits that scene value 1.0 maps to
-    float maxNits;      // upper clamp, nits (display max, or beam peak)
+    float peakNits;     // beam peak in use: values up to here pass unchanged
+    float ceilNits;     // absolute ceiling (>= peakNits); also the metadata MaxCLL
 } pc;
 
 layout(location = 0) in vec2 vUV;
@@ -38,7 +44,17 @@ void main()
     vec3 v = texture(uScene, vUV).rgb;
 
     vec3 lin  = sign(v) * pow(abs(v), vec3(2.2));
-    vec3 nits = clamp(lin * pc.paperWhite, vec3(0.0), vec3(pc.maxNits));
+    vec3 nits = max(lin * pc.paperWhite, vec3(0.0));
+
+    float m = max(nits.r, max(nits.g, nits.b));
+    if (m > pc.peakNits)
+    {
+        float room = pc.ceilNits - pc.peakNits;
+        float lim  = (room > 0.0)
+            ? pc.peakNits + room * (1.0 - exp(-(m - pc.peakNits) / room))
+            : pc.peakNits;
+        nits *= lim / m;
+    }
 
     // BT.709 -> BT.2020 (rows are output R, G, B). GLSL mat3 is column-major,
     // so the matrix is written transposed and applied as M * v.

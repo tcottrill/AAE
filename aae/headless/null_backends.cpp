@@ -267,13 +267,25 @@ void ccpu_reset() {}
 int install_joystick() { return 0; }
 void joystick_set_ignore_list(const char*) {}
 void joystick_set_steam_hide_env(const char*, const char*) {}
+void joystick_set_axis_fuzz_clear(int) {}
 void joystick_set_mapping_sources(const char*, const char*) {}
 int poll_joystick() { return 0; }
+// os_input.cpp's osd_poll_joysticks() calls this after each poll. The real one (input_settings.cpp)
+// needs config.cpp and the emulator, which headless does not link, so it is stubbed rather than pulled in.
+void input_settings_frame_check() {}
+// os_input.cpp's osd_trak_read() applies the per-device mouse sensitivity; headless has no store: unscaled.
+void input_settings_mouse_apply(int, int*, int*) {}
+float input_settings_mouse_counts_per_turn(int) { return 0.0f; }   // SPINNER 1:1 (inptport.cpp): no learned spinner headless
+int joystick_is_connected(int) { return 0; }
+void joystick_set_combo_exclude(uint32_t) {}
 int joystick_find_by_id(const char*) { return -1; }
+const char* joystick_get_settings_id(int) { return ""; }
 void get_mouse_mickeys_ex(int, int* mickeyx, int* mickeyy) { if (mickeyx) *mickeyx = 0; if (mickeyy) *mickeyy = 0; }
 int RawInput_FindMouseByPath(const char*) { return -1; }
 int RawInput_FindKeyboardByPath(const char*) { return -1; }
-int RawInput_IsKeyDownEx(int, int) { return 0; }
+// Reads key[], so headless_main.cpp's key script reaches per-player keyboard
+// reads too (a zeroed config sends every player to keyboard device 0).
+int RawInput_IsKeyDownEx(int, int vkey) { return (vkey >= 0 && vkey < 256) ? key[vkey] : 0; }
 
 int num_joysticks = 0;
 JOYSTICK_INFO joy[MAX_JOYSTICKS] = {};
@@ -323,12 +335,15 @@ void sample_stop_mixer(int) {}
 void sample_end_mixer(int) {}
 int  mixer_add_sub_octave(int, float, float) { return 0; }
 void sample_set_volume(int, int) {}
+int  sample_get_volume(int) { return 0; }
 void sample_set_volume_mixer(int, int) {}
 void sample_set_freq(int, int) {}
 int  sample_get_freq(int) { return 0; }
 int  sample_playing(int) { return 0; }
 
-int  mixer_alloc_channel(int, int) { return -1; }
+// A valid channel number: the POKEY adapter refuses to start without one, and
+// a game with no POKEY reads its option switches as $FF. stream_* stay no-ops.
+int  mixer_alloc_channel(int, int) { static int next = 0; return next++; }
 void stream_start(int, int, int, int, bool) {}
 void stream_stop(int, int) {}
 void stream_update(int, short*) {}

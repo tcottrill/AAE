@@ -823,6 +823,35 @@ void glchain_swap_buffers()
 		// framebuffer size before swapping, which is how a resize reaches the GL
 		// path. A persistent failure would otherwise print on every frame, so the
 		// log stops after a handful - the first few carry the information.
+
+		// Make the finished frame opaque. The EGL surface has an alpha channel,
+		// and a Wayland compositor blends the window with whatever is behind it
+		// using that alpha. The frame's own blending leaves alpha below 1 where
+		// artwork with soft or see-through areas was drawn (the Space Invaders
+		// backdrop), so the desktop showed through the window there. Only the
+		// alpha channel of the window's framebuffer is written, the colours
+		// are untouched, and the state changed here is put back.
+		{
+			GLint prevDraw = 0;
+			GLfloat prevClear[4] = { 0, 0, 0, 0 };
+			GLboolean prevMask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+			glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDraw);
+			glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
+			glGetBooleanv(GL_COLOR_WRITEMASK, prevMask);
+			const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+
+			if (prevDraw != 0) glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+			if (scissor) glDisable(GL_SCISSOR_TEST);
+			glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+			glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+			glClear(GL_COLOR_BUFFER_BIT);
+
+			glColorMask(prevMask[0], prevMask[1], prevMask[2], prevMask[3]);
+			glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+			if (scissor) glEnable(GL_SCISSOR_TEST);
+			if (prevDraw != 0) glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)prevDraw);
+		}
+
 		nw::Error err;
 		if (!gEglBinding->present(err)) {
 			static int s_errCount = 0;
@@ -874,7 +903,7 @@ void CheckGLVersionSupport()
 			L"OpenGL Version Warning", MB_ICONERROR | MB_OK);
 #else
 		// No portable dialog, and AAE takes no toolkit dependency. Error level
-		// so it is visible on the console and in systemlog.txt.
+		// so it is visible on the console and in aae_log.txt.
 		LOG_ERROR("This program may not work: your OpenGL version (%d.%d) is "
 		          "less than 2.0", major, minor);
 #endif

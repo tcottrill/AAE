@@ -30,7 +30,7 @@
 //   changes when drivers re-enumerate, e.g. toggling G-Sync). Values <= 0 or
 //   out of range fall back to primary.
 // - starting_monitor_id (optional string) is the stable per-physical-monitor
-//   device id printed in the systemlog monitor list. When that monitor is
+//   device id printed in the aae_log.txt monitor list. When that monitor is
 //   connected it wins over starting_monitor. -monitorid <id> overrides it on the
 //   command line; -monitor N clears any id so an explicit number wins.
 //
@@ -1483,7 +1483,7 @@ static bool Win32_RaiseToTopmostForeground(HWND hwnd)
 }
 
 // Logs who owns the foreground after the raise, so a failure on a machine we
-// cannot see can be diagnosed from systemlog.txt alone - the log names the
+// cannot see can be diagnosed from aae_log.txt alone - the log names the
 // window class and title of whatever won.
 static void Win32_LogForegroundOwner(const char* verdict)
 {
@@ -1522,7 +1522,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance,
 	std::wstring temppath = getpathU(0, 0);
 
 	// Initialize Logging and Directory EARLY so initialization doesn't fail
-	LogOpen("systemlog.txt");
+	LogOpen("aae_log.txt");
 
 	if (!SetCurrentDirectory(temppath.c_str())) {
 		LOG_ERROR("SetCurrentDirectory failed (%lu)", GetLastError());
@@ -1672,7 +1672,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance,
 	}
 
 	if (!install_joystick()) {
-		LOG_INFO("Win32 joystick initialized: %d detected", num_joysticks);
+		LOG_INFO("Win32 joystick system initialized");
 	}
 	else {
 		LOG_ERROR("No joysticks detected or initialization failed");
@@ -1856,7 +1856,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance,
 	// Claim the top of the topmost band and the foreground. Without this a
 	// front-end that is itself topmost stays in front of us - see the comment
 	// on the helper. The outcome is logged so a failure on a remote machine
-	// can be read straight out of systemlog.txt.
+	// can be read straight out of aae_log.txt.
 	Win32_LogForegroundOwner(Win32_RaiseToTopmostForeground(g_hWnd)
 		? "initial raise - foreground acquired"
 		: "initial raise REFUSED by the OS");

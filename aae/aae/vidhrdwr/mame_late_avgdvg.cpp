@@ -18,6 +18,8 @@
 #include "emu_vector_draw.h"   // cache_clear - drop retained beam/texlist at frame start
 #include "timer.h"
 #include "sys_log.h"
+#include "timing_probe.h"
+#include "machine_clock.h"   // DISPLAY SYNC: the master clock slows with the rest of the board
 #include <stdlib.h>
 
 /*************************************
@@ -1258,8 +1260,12 @@ static void dvg_vgrst(vgdata* vg)
  *
  *************************************/
 
+static void vg_probe_dump(void);
+static void vg_probe_pass_done(void);
+
 static void vg_set_halt(int dummy)
 {
+	if (dummy && !vg->sync_halt) { tprobe::event('H'); vg_probe_pass_done(); }
 	vg->halt = dummy;
 	vg->sync_halt = dummy;
 }
@@ -1283,9 +1289,54 @@ static void vg_set_halt(int dummy)
  *
  *******************************************************************/
 
+/* AAE_TIMING_PROBE: what each AVG instruction costs. An instruction runs from
+ * its latch1 state (state 9, the opcode byte) to the next one.
+ * Every state is 8 master clocks (12.096 MHz), and strobe3 adds
+ * the vector's draw time on top. Written to the probe log by vg_probe_dump():
+ *   V <opcode> <instructions> <states> <draw master clocks>
+ *   X <opcode> <states in one instruction> <how many instructions> */
+static struct
+{
+	unsigned long long n[8], states[8], extra[8];
+	unsigned long hist[8][40];
+	int cur;            /* opcode of the instruction in progress, -1 before latch1 */
+	unsigned cur_states;
+	unsigned long passes;
+} s_vp = { {0}, {0}, {0}, {{0}}, -1, 0, 0 };
+
+static void vg_probe_close_instruction(void)
+{
+	if (s_vp.cur >= 0)
+		s_vp.hist[s_vp.cur][s_vp.cur_states < 39 ? s_vp.cur_states : 39]++;
+	s_vp.cur = -1;
+	s_vp.cur_states = 0;
+}
+
+static void vg_probe_dump(void)
+{
+	FILE* f = tprobe::file();
+	if (!f) return;
+	for (int op = 0; op < 8; ++op)
+	{
+		std::fprintf(f, "V %d %llu %llu %llu\n", op, s_vp.n[op], s_vp.states[op], s_vp.extra[op]);
+		for (int s = 0; s < 40; ++s)
+			if (s_vp.hist[op][s]) std::fprintf(f, "X %d %d %lu\n", op, s, s_vp.hist[op][s]);
+	}
+}
+
+/* Each halted pass closes the instruction in progress; the totals are cumulative
+ * and rewritten every 600 passes, so the last block in the log is the answer. */
+static void vg_probe_pass_done(void)
+{
+	if (!tprobe::g_ready || !tprobe::on()) return;
+	vg_probe_close_instruction();
+	if (++s_vp.passes % 600 == 0) vg_probe_dump();
+}
+
 static void run_state_machine(int dummy)
 {
 	int cycles = 0;
+	const bool probing = tprobe::g_ready && tprobe::on();
 
 	while (cycles < VGSLICE)
 	{
@@ -1299,19 +1350,41 @@ static void run_state_machine(int dummy)
 			vgc->update_databus(vg);
 
 			/* Decode state and call the corresponding handler */
-			cycles += (vgc->handler[vg->state_latch & 7])(vg);
+			const int h = vg->state_latch & 7;
+			const bool was_halted = vg->halt != 0;   /* idle states after HALT are not an instruction */
+			const int extra = (vgc->handler[h])(vg);
+			cycles += extra;
+
+			if (probing && !was_halted)
+			{
+				if (h == 1)
+				{
+					/* State 9: the opcode byte. Every instruction starts here
+					 * (VCTR 9 8 B A C D F 0, SVEC 9 B C D F 0, ...). */
+					vg_probe_close_instruction();
+					s_vp.cur = vg->op & 7;
+					s_vp.n[s_vp.cur]++;
+				}
+				if (s_vp.cur >= 0) s_vp.extra[s_vp.cur] += (unsigned)extra;
+			}
+		}
+
+		if (probing && !(vg->state_latch & 0x10))
+		{
+			++s_vp.cur_states;
+			if (s_vp.cur >= 0) s_vp.states[s_vp.cur]++;
 		}
 
 		/* If halt flag was set, let CPU catch up before we make halt visible */
 		if (vg->halt && !(vg->state_latch & 0x10))
-			timer_adjust(vg_halt_timer, TIME_IN_HZ(MASTER_CLOCK) * cycles, 1, 0);
+			timer_adjust(vg_halt_timer, TIME_IN_HZ(MASTER_CLOCK * mclock::scale()) * cycles, 1, 0);
 
 		vg->state_latch = (vg->halt << 4) | (vg->state_latch & 0xf);
 		cycles += 8;
 	}
 
 	/* Reschedule the state machine to run again after these cycles elapse */
-	timer_adjust(vg_run_timer, TIME_IN_HZ(MASTER_CLOCK) * cycles, 0, 0);
+	timer_adjust(vg_run_timer, TIME_IN_HZ(MASTER_CLOCK * mclock::scale()) * cycles, 0, 0);
 }
 
 /*************************************
@@ -1327,6 +1400,7 @@ int avgdvg_done(void)
 
 void avgdvg_go(int offset, int data)
 {
+	tprobe::event('G');
 	if (vg->sync_halt)
 	{
 		/* The generator is halted, so the buffer holds a complete pass that

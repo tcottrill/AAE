@@ -116,12 +116,20 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
-      <AdditionalIncludeDirectories>./aae/aae_video;./aae;./aae/sndhrdwr;./aae/vidhrdwr;./aae/machine;./aae/gui;./aae/fileio;./aae/drivers;./aae/cpu_code;./system/audio;./;./system/graphics;./system/graphics/vk;./system/input;./system/window;./system/font;./system/math;./system/util;./system/3rdparty;./system/platform;./system/project</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>./aae/aae_video;./aae;./aae/sndhrdwr;./aae/vidhrdwr;./aae/machine;./aae/gui;./aae/fileio;./aae/drivers;./aae/cpu_code;./system/audio;./;./system/graphics;./system/graphics/vk;./system/input;./system/window;./system/font;./system/math;./system/util;./system/3rdparty;./system/platform;./system/project;./system/3rdparty/ffmpeg/include</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ManifestFile>$(ProjectDir)app.manifest</ManifestFile>
+      <!--
+        FFmpeg (frontend preview clips, aae\gui\frontend_video.cpp) is
+        optional: these DLLs are loaded on first use, not at startup, so the
+        emulator runs without them and simply shows no clips. The check is
+        fevid::available(). This has to be a linker option; it cannot be a
+        #pragma in the source file.
+      -->
+      <DelayLoadDLLs>avformat-61.dll;avcodec-61.dll;avutil-59.dll;swscale-8.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
       <!--
         aae_core.lib is built entirely of self-registering game drivers (see
         AAE_REGISTER_DRIVER in aae\aae\driver_registry.h): each driver .cpp
@@ -155,12 +163,20 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
-      <AdditionalIncludeDirectories>./aae/aae_video;./aae;./aae/sndhrdwr;./aae/vidhrdwr;./aae/machine;./aae/gui;./aae/fileio;./aae/drivers;./aae/cpu_code;./system/audio;./;./system/graphics;./system/graphics/vk;./system/input;./system/window;./system/font;./system/math;./system/util;./system/3rdparty;./system/platform;./system/project</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>./aae/aae_video;./aae;./aae/sndhrdwr;./aae/vidhrdwr;./aae/machine;./aae/gui;./aae/fileio;./aae/drivers;./aae/cpu_code;./system/audio;./;./system/graphics;./system/graphics/vk;./system/input;./system/window;./system/font;./system/math;./system/util;./system/3rdparty;./system/platform;./system/project;./system/3rdparty/ffmpeg/include</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ManifestFile>$(ProjectDir)app.manifest</ManifestFile>
+      <!--
+        FFmpeg (frontend preview clips, aae\gui\frontend_video.cpp) is
+        optional: these DLLs are loaded on first use, not at startup, so the
+        emulator runs without them and simply shows no clips. The check is
+        fevid::available(). This has to be a linker option; it cannot be a
+        #pragma in the source file.
+      -->
+      <DelayLoadDLLs>avformat-61.dll;avcodec-61.dll;avutil-59.dll;swscale-8.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
       <!-- See the Debug|x64 Link section above for why this is required:
            aae_core.lib's self-registering drivers need the whole archive
            force-linked or most games silently vanish from the registry. -->
@@ -204,6 +220,7 @@
     <ClInclude Include="aae\gui\driver_gui.h" />
     <ClInclude Include="aae\led_service_handler.h" />
     <ClInclude Include="aae\menu.h" />
+    <ClInclude Include="aae\joy_row_text.h" />
     <ClInclude Include="aae\osdepend.h" />
     <ClInclude Include="aae\os_basic.h" />
     <ClInclude Include="aae\targetver.h" />
@@ -238,6 +255,7 @@
     <ClInclude Include="system\input\pad_db.h" />
     <ClInclude Include="system\input\sdl_gamepad_db_windows.h" />
     <ClInclude Include="system\input\pad_map.h" />
+    <ClInclude Include="system\input\device_names.h" />
     <ClInclude Include="system\input\rawinput_win32.h" />
     <ClInclude Include="system\math\circle.h" />
     <ClInclude Include="system\math\MathUtils.h" />
@@ -288,6 +306,11 @@
     <ClCompile Include="aae\fileio\mame_fileio.cpp" />
     <ClCompile Include="aae\fileio\texture_handler.cpp" />
     <ClCompile Include="aae\gui\driver_gui.cpp" />
+    <ClCompile Include="aae\gui\frontend_core.cpp" />
+    <ClCompile Include="aae\gui\frontend_wheel.cpp" />
+    <ClCompile Include="aae\gui\frontend_deck.cpp" />
+    <ClCompile Include="aae\gui\frontend_video.cpp" />
+    <ClCompile Include="aae\gui\frontend_history.cpp" />
     <ClCompile Include="aae\led_service_handler.cpp" />
     <ClCompile Include="aae\menu.cpp" />
     <ClCompile Include="aae\os_basic.cpp" />
@@ -312,6 +335,7 @@
     <ClCompile Include="system\input\pad_db.cpp" />
     <ClCompile Include="system\input\pad_map.cpp" />
     <ClCompile Include="system\input\rawinput.cpp" />
+    <ClCompile Include="system\input\device_names.cpp" />
     <ClCompile Include="system\util\iniFile.cpp" />
     <ClCompile Include="system\util\path_helper.cpp" />
     <ClCompile Include="system\util\sys_fileio.cpp" />

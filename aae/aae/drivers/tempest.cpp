@@ -20,6 +20,7 @@
 #include "mathbox.h"
 #include "timer.h"
 #include "cpu_6502.h"
+#include "machine_clock.h"
 
 // Regression guard: this file must never see OpenGL headers. If this fires,
 // a render header re-leaked glew.h — fix the header, not this guard.
@@ -313,12 +314,14 @@ Note: Roms for Tempest Analog Vector-Generator PCB Assembly A037383-03 or A03738
 
 // IRQ rate - DELIBERATELY 240 Hz. The board's IRQ is the 3 kHz clock divided
 // by 12: 12.096 MHz / 4096 / 12 = 246.09375 Hz (MAME 0.286: CLOCK_3KHZ / 12),
-// four per picture, a 61.5 Hz picture. Every Tempest-hardware entry here runs
-// at 60 fps with ipf 4 and this firing on every pass = 240 Hz, four IRQs per
-// presented frame at fixed cycle positions: frame-locked to the 60 Hz display,
-// 2.5% slow by choice - the same trade as Asteroids, Black Widow and Quantum,
-// not an oversight. Hardware-exact alternative: ipf 0 and
-// timer_set(TIME_IN_HZ(12096000.0 / 4096 / 12), CPU0, ...) in the inits.
+// four per picture, a 61.5 Hz picture. Every Tempest-hardware entry here is
+// declared at 60 fps with ipf 4 and this firing on every pass, and the inits
+// call mclock::declare_246hz_board() (machine_clock.h, VIDEO SETUP > DISPLAY
+// SYNC). By default the whole board - CPU, POKEYs, vector generator - is
+// underclocked 2.5%: a frame is 24,576 CPU cycles and the four passes are the
+// board's own 6144 cycles apart, locked to a 60 Hz display. In "board" mode
+// the clocks are real and mclock replaces the passes with a 246.09375 Hz
+// timer calling this same function.
 void tempest_interrupt()
 {
 	cpu_do_int_imm(CPU0, INT_TYPE_INT);
@@ -574,6 +577,7 @@ static int tempest_mathbox_start()
 
 int init_tempmg()
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEYs and every timer
 	cache_clear();
 	// Bank 0 (the menu) lives at 0x11000 like every other bank; copy it into
 	// the live 64K before the CPU starts. tempmg_bank is already 0, so this
@@ -591,6 +595,7 @@ int init_tempmg()
 /////////////////// MAIN() for program ///////////////////////////////////////////////////
 int init_tempest(void)
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEYs and every timer
 	pokey_sh_start(&pokey_interface);
 	if (config.hack)
 	{
@@ -612,6 +617,7 @@ int init_tempest(void)
 // and in Vector Breakout 0x9001 is the reset routine (blank screen if patched).
 int init_vbrakout(void)
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEYs and every timer
 	pokey_sh_start(&pokey_interface);
 	avg_start_tempest();
 	er2055_init(&earom);

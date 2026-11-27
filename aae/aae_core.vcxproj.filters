@@ -25,6 +25,12 @@
     <Filter Include="drivers\vector">
       <UniqueIdentifier>{21a373da-d519-031f-a03a-d558a550f4d8}</UniqueIdentifier>
     </Filter>
+    <Filter Include="system\input">
+      <UniqueIdentifier>{4a5c074d-f290-4b49-ab48-638a132fc6fa}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="system\util">
+      <UniqueIdentifier>{7e3b91a2-5c4d-4f60-9a1e-2d8f6b0c3e45}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="aae\driver_registry.cpp" />
@@ -32,6 +38,23 @@
     <ClCompile Include="aae\inptport.cpp" />
     <ClCompile Include="aae\machine_state.cpp" />
     <ClCompile Include="aae\memory.cpp" />
+    <ClCompile Include="aae\joy_codes.cpp" />
+    <ClCompile Include="aae\analog_cfg_block.cpp" />
+    <ClCompile Include="aae\input_resolve.cpp" />
+    <ClCompile Include="aae\input_settings.cpp" />
+    <ClCompile Include="aae\cab_shift.cpp" />
+    <ClCompile Include="system\input\stick_shape.cpp">
+      <Filter>system\input</Filter>
+    </ClCompile>
+    <ClCompile Include="system\input\joy_shape_pass.cpp">
+      <Filter>system\input</Filter>
+    </ClCompile>
+    <ClCompile Include="system\input\device_class.cpp">
+      <Filter>system\input</Filter>
+    </ClCompile>
+    <ClCompile Include="system\util\layered_settings.cpp">
+      <Filter>system\util</Filter>
+    </ClCompile>
     <ClCompile Include="aae\os_input.cpp" />
     <ClCompile Include="aae\process_result.cpp" />
     <ClCompile Include="aae\cpu_code\ccpu.cpp">
@@ -223,6 +246,9 @@
     <ClCompile Include="aae\sndhrdwr\c012294_interface.cpp">
       <Filter>sndhrdwr</Filter>
     </ClCompile>
+    <ClCompile Include="aae\sndhrdwr\pcb_audio.cpp">
+      <Filter>sndhrdwr</Filter>
+    </ClCompile>
     <ClCompile Include="aae\sndhrdwr\c012294.c">
       <Filter>sndhrdwr</Filter>
     </ClCompile>
@@ -230,6 +256,12 @@
       <Filter>sndhrdwr</Filter>
     </ClCompile>
     <ClCompile Include="aae\sndhrdwr\ay8910.cpp">
+      <Filter>sndhrdwr</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\sndhrdwr\ym2151.cpp">
+      <Filter>sndhrdwr</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\sndhrdwr\ym2151_core.cpp">
       <Filter>sndhrdwr</Filter>
     </ClCompile>
     <ClCompile Include="aae\sndhrdwr\cinematronics_sound.cpp">
@@ -357,7 +389,26 @@
   <ItemGroup>
     <ClInclude Include="aae\driver_registry.h" />
     <ClInclude Include="aae\game_list.h" />
+    <ClInclude Include="aae\analog_map.h" />
+    <ClInclude Include="aae\analog_cfg_block.h" />
+    <ClInclude Include="aae\dial_turns.h" />
+    <ClInclude Include="aae\cal_capture.h" />
+    <ClInclude Include="aae\mouse_scale.h" />
+    <ClInclude Include="aae\input_resolve.h" />
+    <ClInclude Include="aae\input_settings.h" />
     <ClInclude Include="aae\inptport.h" />
+    <ClInclude Include="system\input\stick_shape.h">
+      <Filter>system\input</Filter>
+    </ClInclude>
+    <ClInclude Include="system\input\joy_shape_pass.h">
+      <Filter>system\input</Filter>
+    </ClInclude>
+    <ClInclude Include="system\input\device_class.h">
+      <Filter>system\input</Filter>
+    </ClInclude>
+    <ClInclude Include="system\util\layered_settings.h">
+      <Filter>system\util</Filter>
+    </ClInclude>
     <ClInclude Include="aae\memory.h" />
     <ClInclude Include="aae\os_input.h" />
     <ClInclude Include="aae\process_result.h" />
@@ -535,6 +586,9 @@
     <ClInclude Include="aae\sndhrdwr\c012294_interface.h">
       <Filter>sndhrdwr</Filter>
     </ClInclude>
+    <ClInclude Include="aae\sndhrdwr\pcb_audio.h">
+      <Filter>sndhrdwr</Filter>
+    </ClInclude>
     <ClInclude Include="aae\sndhrdwr\c012294.h">
       <Filter>sndhrdwr</Filter>
     </ClInclude>
@@ -542,6 +596,12 @@
       <Filter>sndhrdwr</Filter>
     </ClInclude>
     <ClInclude Include="aae\sndhrdwr\ay8910.h">
+      <Filter>sndhrdwr</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\sndhrdwr\ym2151.h">
+      <Filter>sndhrdwr</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\sndhrdwr\ym2151_core.h">
       <Filter>sndhrdwr</Filter>
     </ClInclude>
     <ClInclude Include="aae\sndhrdwr\cinematronics_sound.h">

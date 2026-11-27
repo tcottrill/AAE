@@ -183,6 +183,12 @@ inline bool is_ui_input_type(int type) {
 // inptport.cpp. Used by os_input.cpp's pseudo_to_key_code() to route logical
 // UI keycodes through the user-rebindable table instead of a hardcoded switch.
 int input_type_key(int type);
+// Same for the joystick column; 0 (none) if no row found.
+int input_type_joy(int type);
+// The COMPILED default key and joystick binding for an input type, as built
+// in before default.cfg was applied. Returns 0 if the type has no row.
+// Used by the menu's RESTORE DEFAULT.
+int input_default_binding(UINT32 type, int* keyboard, int* joystick);
 
 #define IPT_UNUSED     IPF_UNUSED
 
@@ -415,6 +421,12 @@ int input_port_type_joy(int type);
 int input_port_key(const struct InputPort* in);
 int input_port_joy(const struct InputPort* in);
 
+// Per analog control (port = index 0..15 of the game's analog ports): the saved choice and this frame's resolution.
+struct AnalogControlCfg;
+struct AnalogResolved;
+AnalogControlCfg* analog_control_cfg(int port);
+const AnalogResolved* analog_control_resolved(int port);
+
 void update_analog_port(int port);
 void update_input_ports(void);	/* called by cpuintrf.c - not for external use */
 void inputport_vblank_end(void);	/* called by cpuintrf.c - not for external use */
@@ -425,6 +437,9 @@ void reset_custom_input_state(void); /* reset accelerating-repeat state on game 
 int  Check_Input(int index, int state);
 int  KeyFlip(int keynum, int state);
 
+// KeyFlip slots for the menu's gamepad shoulder buttons (previous / next tab).
+#define JOY_INPUT_TAB_PREV 248
+#define JOY_INPUT_TAB_NEXT 249
 #define JOY_INPUT_UP     250
 #define JOY_INPUT_DOWN   251
 #define JOY_INPUT_LEFT   252

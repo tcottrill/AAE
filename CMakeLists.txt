@@ -155,12 +155,24 @@ set(AAE_CORE_SOURCES
     aae/aae/machine/starwars_machine.cpp
     aae/aae/machine_state.cpp
     aae/aae/memory.cpp
+    aae/aae/joy_codes.cpp
+    aae/aae/analog_cfg_block.cpp
+    aae/aae/input_resolve.cpp
+    aae/aae/input_settings.cpp
+    aae/aae/cab_shift.cpp
+    aae/system/input/stick_shape.cpp
+    aae/system/input/joy_shape_pass.cpp
+    aae/system/input/device_class.cpp
+    aae/system/util/layered_settings.cpp
     aae/aae/os_input.cpp
     aae/aae/process_result.cpp
     aae/aae/sndhrdwr/c012294.c
     aae/aae/sndhrdwr/c012294_interface.cpp
+    aae/aae/sndhrdwr/pcb_audio.cpp
     aae/aae/sndhrdwr/astrocade_sound.cpp
     aae/aae/sndhrdwr/ay8910.cpp
+    aae/aae/sndhrdwr/ym2151.cpp
+    aae/aae/sndhrdwr/ym2151_core.cpp
     aae/aae/sndhrdwr/sound_latch.cpp
     aae/aae/sndhrdwr/galsnd_stream.cpp
     aae/aae/sndhrdwr/namco.cpp
@@ -194,11 +206,11 @@ set(AAE_CORE_SOURCES
     aae/aae/vidhrdwr/vertigo_video.cpp
     aae/aae/vidhrdwr/xevious_video.cpp
 )
-# 113 = aae_core.vcxproj's 114 <ClCompile> entries minus vidhrdwr/aae_avg.cpp,
+# 125 = aae_core.vcxproj's <ClCompile> entries minus vidhrdwr/aae_avg.cpp,
 # which the vcxproj lists but marks ExcludedFromBuild (retired AVG path).
 list(LENGTH AAE_CORE_SOURCES _aae_core_count)
-if(NOT _aae_core_count EQUAL 113)
-    message(FATAL_ERROR "aae_core source list has ${_aae_core_count} entries, expected 113 - it has drifted from aae/aae_core.vcxproj")
+if(NOT _aae_core_count EQUAL 125)
+    message(FATAL_ERROR "aae_core source list has ${_aae_core_count} entries, expected 125 - it has drifted from aae/aae_core.vcxproj")
 endif()
 
 # -----------------------------------------------------------------------------
@@ -263,6 +275,11 @@ set(AAE_COMMON_SOURCES
     aae/aae/fileio/mame_fileio.cpp
     aae/aae/fileio/texture_handler.cpp
     aae/aae/gui/driver_gui.cpp
+    aae/aae/gui/frontend_core.cpp
+    aae/aae/gui/frontend_wheel.cpp
+    aae/aae/gui/frontend_deck.cpp
+    aae/aae/gui/frontend_video.cpp
+    aae/aae/gui/frontend_history.cpp
     aae/aae/led_service_handler.cpp
     aae/aae/menu.cpp
     aae/aae/os_basic.cpp
@@ -296,6 +313,7 @@ if(WIN32)
         aae/system/window/monitor_select.cpp
         aae/system/window/win10_win11_required_code.cpp
         aae/system/input/rawinput.cpp
+        aae/system/input/device_names.cpp
         aae/system/input/Joystick.cpp
         aae/system/input/pad_map.cpp
         aae/system/audio/xaudio2_backend.cpp
@@ -444,6 +462,17 @@ elseif(UNIX AND NOT APPLE)
     find_package(PkgConfig QUIET)
     if(PKG_CONFIG_FOUND)
         pkg_check_modules(PIPEWIRE QUIET IMPORTED_TARGET libpipewire-0.3>=1.0)
+        # FFmpeg, for the frontend's preview video clips
+        # (aae/aae/gui/frontend_video.cpp). Optional: without the development
+        # packages the frontend is built without video and shows snapshots
+        # only. Applied to the aae target further down (AAE_FFMPEG_FOUND).
+        pkg_check_modules(AAE_FFMPEG QUIET IMPORTED_TARGET
+            libavformat libavcodec libavutil libswscale)
+    endif()
+    if(AAE_FFMPEG_FOUND)
+        message(STATUS "Frontend preview videos enabled: libavcodec ${AAE_FFMPEG_libavcodec_VERSION}")
+    else()
+        message(STATUS "FFmpeg development packages not found - frontend previews will be snapshots only")
     endif()
     if(PIPEWIRE_FOUND)
         list(APPEND AAE_PLATFORM_LIBS PkgConfig::PIPEWIRE)
@@ -511,8 +540,8 @@ endif()
 list(LENGTH AAE_COMMON_SOURCES _aae_common_count)
 list(LENGTH AAE_PLATFORM_SOURCES _aae_platform_count)
 math(EXPR _aae_exe_count "${_aae_common_count} + ${_aae_platform_count}")
-if(WIN32 AND NOT _aae_exe_count EQUAL 57)
-    message(FATAL_ERROR "aae executable source count is ${_aae_exe_count} (common=${_aae_common_count} + platform=${_aae_platform_count}), expected 57 on Windows - it has drifted from aae/aae.vcxproj's <ClCompile> list. Anything that moves between aae.vcxproj and aae_core.vcxproj must move between AAE_COMMON_SOURCES and AAE_CORE_SOURCES here too.")
+if(WIN32 AND NOT _aae_exe_count EQUAL 64)
+    message(FATAL_ERROR "aae executable source count is ${_aae_exe_count} (common=${_aae_common_count} + platform=${_aae_platform_count}), expected 64 on Windows - it has drifted from aae/aae.vcxproj's <ClCompile> list. Anything that moves between aae.vcxproj and aae_core.vcxproj must move between AAE_COMMON_SOURCES and AAE_CORE_SOURCES here too.")
 endif()
 
 # =============================================================================
@@ -702,6 +731,35 @@ if(WIN32)
         $<$<NOT:$<CONFIG:Debug>>:WIN7BUILD>
         $<$<NOT:$<CONFIG:Debug>>:USING_XAUDIO2_REDIST>
         UNICODE _UNICODE)
+endif()
+
+# -----------------------------------------------------------------------------
+# FFmpeg for the frontend's preview video clips (aae/aae/gui/frontend_video.cpp).
+#
+# Windows: the headers and import libraries are vendored under
+# aae/system/3rdparty/ffmpeg (see its README.txt). The DLLs are DELAY-LOADED,
+# so aae.exe starts without them and simply shows no clips; this mirrors
+# <DelayLoadDLLs> in aae/aae.vcxproj. AAE_CMAKE_LINKS_FFMPEG tells the source
+# file not to name the libraries itself: its #pragma paths are relative to the
+# Visual Studio project directory, which is not where this build links.
+#
+# Linux: the system's FFmpeg, found through pkg-config above, linked normally.
+# Without it the file compiles to "no video" and games show their snapshot.
+# -----------------------------------------------------------------------------
+if(WIN32)
+    set(_aae_ffmpeg "${CMAKE_SOURCE_DIR}/aae/system/3rdparty/ffmpeg")
+    target_include_directories(aae PRIVATE "${_aae_ffmpeg}/include")
+    target_compile_definitions(aae PRIVATE AAE_CMAKE_LINKS_FFMPEG)
+    target_link_libraries(aae PRIVATE
+        "${_aae_ffmpeg}/lib/avformat.lib" "${_aae_ffmpeg}/lib/avcodec.lib"
+        "${_aae_ffmpeg}/lib/avutil.lib"   "${_aae_ffmpeg}/lib/swscale.lib"
+        delayimp)
+    target_link_options(aae PRIVATE
+        /DELAYLOAD:avformat-61.dll /DELAYLOAD:avcodec-61.dll
+        /DELAYLOAD:avutil-59.dll   /DELAYLOAD:swscale-8.dll)
+elseif(AAE_FFMPEG_FOUND)
+    target_compile_definitions(aae PRIVATE AAE_HAVE_FFMPEG)
+    target_link_libraries(aae PRIVATE PkgConfig::AAE_FFMPEG)
 endif()
 
 # -----------------------------------------------------------------------------
@@ -936,6 +994,7 @@ add_executable(aae_headless
     aae/headless/null_backends.cpp
     aae/aae/drivers/asteroid.cpp
     aae/aae/drivers/bzone.cpp
+    aae/aae/drivers/bwidow.cpp   # Space Duel / Black Widow / Gravitar timing runs (AAE_TIMING_PROBE)
     aae/system/3rdparty/miniz.c)
 target_link_libraries(aae_headless PRIVATE aae_core)
 # NOTE: no aae_video, no system/window (only its header, for NullWindow), no
@@ -1054,6 +1113,42 @@ else()
 endif()
 
 # =============================================================================
+# aae_vgmplay - plays a .vgm file's YM2151 commands through the AAE YM2151
+# core and the real mixer/backend. Same sources and settings as aae_audiotest.
+# =============================================================================
+set(AAE_VGMPLAY_SOURCES ${AAE_AUDIOTEST_SOURCES})
+list(REMOVE_ITEM AAE_VGMPLAY_SOURCES aae/audiotest/audiotest_main.cpp)
+list(APPEND AAE_VGMPLAY_SOURCES
+    aae/audiotest/vgmplay_main.cpp
+    aae/audiotest/vgm_reader.cpp
+    aae/aae/sndhrdwr/ym2151_core.cpp)
+add_executable(aae_vgmplay ${AAE_VGMPLAY_SOURCES})
+target_compile_features(aae_vgmplay PRIVATE cxx_std_17)
+set_target_properties(aae_vgmplay PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(aae_vgmplay PRIVATE
+    aae/aae aae aae/system/audio aae/system/util aae/system/3rdparty
+    aae/system/math aae/audiotest aae/aae/sndhrdwr)
+target_compile_definitions(aae_vgmplay PRIVATE
+    $<$<CONFIG:Debug>:_DEBUG>
+    $<$<NOT:$<CONFIG:Debug>>:NDEBUG>
+    ${AAE_PLATFORM_DEFINES})
+if(WIN32)
+    target_include_directories(aae_vgmplay PRIVATE
+        ${AAE_XAUDIO2_INCLUDE_DIR} aae/system/audio/linux)
+    target_compile_definitions(aae_vgmplay PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:WIN7BUILD>
+        $<$<NOT:$<CONFIG:Debug>>:USING_XAUDIO2_REDIST>
+        UNICODE _UNICODE)
+    target_link_libraries(aae_vgmplay PRIVATE ${AAE_PLATFORM_LIBS})
+else()
+    target_include_directories(aae_vgmplay PRIVATE aae/system/audio/linux)
+    target_link_libraries(aae_vgmplay PRIVATE ALSA::ALSA pthread)
+    if(PIPEWIRE_FOUND)
+        target_link_libraries(aae_vgmplay PRIVATE PkgConfig::PIPEWIRE)
+    endif()
+endif()
+
+# =============================================================================
 # aae_uinput_test - synthetic input devices for the evdev backend (Linux only).
 #
 # The development box is WSL2, which has NO /dev/input directory at all - so
@@ -1095,6 +1190,9 @@ if(UNIX AND NOT APPLE)
         aae/system/input/linux/evdev_joystick.cpp
         aae/system/input/pad_map.cpp
         aae/system/input/pad_db.cpp
+        aae/system/input/stick_shape.cpp
+        aae/system/input/joy_shape_pass.cpp
+        aae/system/input/device_class.cpp
         aae/system/util/sys_log.cpp
     )
     target_compile_features(aae_inputtest PRIVATE cxx_std_17)

@@ -103,7 +103,7 @@ namespace Log {
     //
     // The format attribute makes GCC and Clang type-check every LOG_* call the
     // way they check printf, so a format/argument mismatch is a build warning
-    // on the Linux side instead of garbage in systemlog.txt. MSVC has no
+    // on the Linux side instead of garbage in aae_log.txt. MSVC has no
     // equivalent, which is why the Linux build is the one that catches these.
     // format is parameter 5, the varargs start at 6.
 #if defined(__GNUC__) || defined(__clang__)

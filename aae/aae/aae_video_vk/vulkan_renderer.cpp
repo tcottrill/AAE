@@ -98,6 +98,8 @@ static uint32_t  s_imageIndex = 0;
 // At config.prescale == 1 (the default) the two pairs are equal and every
 // consumer sees exactly the numbers it saw before prescale was honored.
 static RasterTexVK g_rasterTex;
+// The frontend's preview clip, a second streamed texture (vkchain_gui_draw_image).
+static RasterTexVK s_guiImageTex;
 static bool     s_rasterTexInit = false;
 static bool     s_rasterTexFailed = false;
 static int      s_rasterNativeW = 0;   // post-orientation dims, NATIVE game pixels
@@ -679,7 +681,7 @@ static void EnsureVectorPost(void)
 // render runs once per emulator tick regardless of window state (audio keeps
 // running while minimized), and CreateSwapchain logs a line every time it is
 // called with a zero extent, so retrying it every tick would spam
-// systemlog.txt at frame rate. While this flag is set, vkchain_set_render
+// aae_log.txt at frame rate. While this flag is set, vkchain_set_render
 // polls GetDrawableSize roughly every 2 seconds (s_deferRetryTick) before
 // attempting a recreate: a genuinely minimized window reports zero area, so
 // the recreate call (and its log line) is skipped and the loop stays silent;
@@ -796,6 +798,13 @@ static void CheckFrameFormatChange(void)
 		s_crtPostInit = false;
 	}
 	s_crtPostFailed = false;
+	// The offscreen monitor RT's format follows HDR (EnsureMonitorTarget);
+	// drop it so the next use recreates it for the new state.
+	if (s_rtMonitor.IsValid())
+		s_rtMonitor.Shutdown(g_vk);
+	s_rtMonitorFailed = false;
+	s_rtMonitorPendW = 0;
+	s_rtMonitorPendH = 0;
 
 	// The trail accumulator was just recreated empty (and its format contract
 	// may differ); clear it on first use like a new game load.
@@ -1087,7 +1096,11 @@ static bool EnsureMonitorTarget(int w, int h)
 		ci.width = w;
 		ci.height = h;
 		ci.filter = rtFilterVK::Linear;
-		ci.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;   // never _SRGB (see s_rtMonitor)
+		// Never _SRGB (see s_rtMonitor). HDR: the frame format (float), so a
+		// colour vector game's expanded beams survive the offscreen monitor
+		// pass. CheckFrameFormatChange drops the RT when HDR flips, so this
+		// choice is re-made for the new state.
+		ci.colorFormat = g_vk.hdrActive ? g_vk.frameFormat : VK_FORMAT_R8G8B8A8_UNORM;
 		ci.mipLevels = 1;                            // sampled 1:1, never minified
 		if (!s_rtMonitor.Init(g_vk, ci))
 		{
@@ -1097,7 +1110,7 @@ static bool EnsureMonitorTarget(int w, int h)
 		}
 		s_rtMonitorPendW = 0;
 		s_rtMonitorPendH = 0;
-		LOG_INFO("vkchain: CRT monitor RT online (%dx%d RGBA8_UNORM)", w, h);
+		LOG_INFO("vkchain: CRT monitor RT online (%dx%d, format=%d)", w, h, (int)ci.colorFormat);
 		return true;
 	}
 
@@ -1275,7 +1288,8 @@ int vkchain_init(void)
 	// not the monitor rate (asteroid at 62) silently played back at 60.
 	// FrameLimiter is the pacing authority; vsync is a user preference.
 	VK_SetHdrRequest(g_vk, config.hdr);
-	VK_SetHdrLevels(g_vk, (float)config.hdr_paper_white, (float)config.hdr_beam_peak);
+	VK_SetHdrLevels(g_vk, (float)config.hdr_paper_white, (float)config.hdr_beam_peak,
+		(float)config.hdr_shot_boost);
 	if (!VK_Init(g_vk, *present, validation, /*vsync=*/(config.forcesync != 0)))
 	{
 		LOG_ERROR("vkchain_init: VK_Init failed");
@@ -1344,6 +1358,9 @@ void vkchain_shutdown(void)
 		g_rasterTex.Shutdown(g_vk);
 		s_rasterTexInit = false;
 	}
+	// The frontend's preview-clip texture (vkchain_gui_draw_image).
+	if (s_guiImageTex.IsValid())
+		s_guiImageTex.Shutdown(g_vk);
 	if (s_screenQuadInit)
 	{
 		g_screenQuad.Shutdown(g_vk);
@@ -1654,8 +1671,11 @@ static void RecordUiOverlays(void)
 void vkchain_render(void)
 {
 	// HDR output levels (live from the menu); read by VK_EndFrame's encode
-	// pass. Two float stores; inert when HDR is not active.
-	VK_SetHdrLevels(g_vk, (float)config.hdr_paper_white, (float)config.hdr_beam_peak);
+	// pass. Three float stores; inert when HDR is not active. SHOT BOOST is
+	// also the headroom above the beam peak: the output ceiling is beam peak
+	// times shot boost, so 1.0 makes the beam peak a hard ceiling.
+	VK_SetHdrLevels(g_vk, (float)config.hdr_paper_white, (float)config.hdr_beam_peak,
+		(float)config.hdr_shot_boost);
 
 	// Display-time system rotation (-ror / -rol / 180). Resolved once here so
 	// every branch below agrees, and so the whole feature is one compare away
@@ -2172,26 +2192,18 @@ void vkchain_render(void)
 		// while paused: the composite below runs on retained targets and reads
 		// this same value). Config levels are already clamped; k = peak/paper.
 		// The color-vector MONITOR SHADER path (crt_color_vk over the canvas)
-		// is NOT expanded: that shader post-processes the canvas (mask,
-		// halation taps) and its offscreen output RT is 8-bit, so expanding
-		// there would need restructuring. Such games run the HDR scene
-		// unexpanded and clamped exactly as in SDR.
+		// is expanded like every other route: the canvas composite expands
+		// into the float canvas, and the shader is told the scene value of a
+		// full beam (CrtMonitorParamsVK::hdrScale, set below) so its 0..1
+		// math runs with 1.0 = beam peak. Its offscreen output (rotation) is
+		// float in HDR too - see EnsureMonitorTarget.
 		VectorHdrVK vhdr;
-		vhdr.active = g_vk.hdrActive && !cvShader;
+		vhdr.active = g_vk.hdrActive;
 		vhdr.k      = (config.hdr_paper_white > 0.0f)
 			? hdr::EffectiveBeamPeak((float)config.hdr_beam_peak, (float)config.hdr_paper_white,
 			                         g_vk.displayMaxNits) / (float)config.hdr_paper_white
 			: 1.0f;
 		vhdr.curve  = (float)config.hdr_beam_curve;
-		if (g_vk.hdrActive && cvShader)
-		{
-			static bool s_loggedCvNoHdr = false;
-			if (!s_loggedCvNoHdr)
-			{
-				s_loggedCvNoHdr = true;
-				LOG_INFO("vkchain: HDR: the colour-vector monitor shader path is not HDR-expanded (beams stay at paper white)");
-			}
-		}
 
 		// Mirror glchain_render's !paused guard; unlike the direct path,
 		// pause here shows the RETAINED frame (composite below still runs),
@@ -2203,7 +2215,15 @@ void vkchain_render(void)
 		// overlays move while the game is frozen).
 		bool passSuspended = false;
 
-		if (!paused && sw > 0 && sh > 0)
+		// Paused with the menu open: the retained beam batches are drawn again
+		// every frame so beam settings change the paused picture as they are
+		// adjusted (vector_draw.h, "Live redraw of a paused game"). The whole
+		// unpaused path is right for that: vector_update appends nothing (the
+		// display list is empty while paused) and the batches are still here.
+		const bool liveRedraw = paused && beam_live_redraw_wanted();
+		if (liveRedraw) beam_retune_game_width();
+
+		if ((!paused || liveRedraw) && sw > 0 && sh > 0)
 		{
 			// CPU-only conversion, same as the direct path (see its comment).
 			vector_update();
@@ -2378,7 +2398,12 @@ void vkchain_render(void)
 
 			CrtMonitorParamsVK vmp{};
 			if (cvOffscreen || cvDirect)
+			{
 				FillVectorMonitorParams(vmp);
+				// HDR: the canvas holds expanded beams (up to k^(1/2.2)).
+				if (vhdr.active && vhdr.k > 1.0f)
+					vmp.hdrScale = powf(vhdr.k, 1.0f / 2.2f);
+			}
 
 			if (cvOffscreen)
 			{
@@ -3015,6 +3040,81 @@ void vkchain_gui_draw_quad(float x, float y, float width, float height, rgb_t co
 		white->view, white->sampler,
 		L, B, R, T, sw, sh,
 		/*flipUV_Y=*/false, color);
+}
+
+// ---------------------------------------------------------------------------
+// vkchain_gui_draw_image - the Vulkan half of gui_image_draw.
+//
+// The frontend's preview clip: a small RGBA picture that changes every frame.
+// It reuses the two pieces the raster path already has -- RasterTexVK (a
+// texture refilled per frame, one image per frame-in-flight) and
+// ScreenQuadVK::RecordRect -- and places the rectangle exactly as
+// vkchain_gui_draw_quad does, so it lines up with VF quads and text drawn in
+// the same pass.
+//
+// The copy into the texture may not be recorded inside a rendering pass, so
+// the swapchain pass is suspended around it. That cannot be done while the
+// offscreen rotation canvas is the open pass, so there the picture is simply
+// not drawn (a rotated frontend shows the placeholder instead).
+//
+// The texture is uploaded on EVERY call, not only when the picture changes:
+// each frame-in-flight samples its own image, and skipping a frame would show
+// that slot's older picture.
+// ---------------------------------------------------------------------------
+void vkchain_gui_draw_image(float x, float y, float width, float height,
+                            const uint32_t* rgba, int imgW, int imgH)
+{
+	if (!s_initialized || !s_frameOpen || !s_screenQuadInit)
+		return;
+	if (!rgba || imgW <= 0 || imgH <= 0 || s_rotTargetActive)
+		return;
+
+	if (!s_guiImageTex.IsValid() ||
+		s_guiImageTex.GetWidth() != (uint32_t)imgW || s_guiImageTex.GetHeight() != (uint32_t)imgH)
+	{
+		// A different clip size: rebuild. The old images may still be in use
+		// by the frame in flight, so wait for the GPU first.
+		if (s_guiImageTex.IsValid())
+		{
+			if (g_vk.device && g_vk.vkDeviceWaitIdle_)
+				g_vk.vkDeviceWaitIdle_(g_vk.device);
+			s_guiImageTex.Shutdown(g_vk);
+		}
+		if (!s_guiImageTex.Init(g_vk, (uint32_t)imgW, (uint32_t)imgH))
+			return;
+	}
+
+	memcpy(s_guiImageTex.Pixels(), rgba, (size_t)imgW * (size_t)imgH * sizeof(uint32_t));
+
+	VkCommandBuffer cmd = g_vk.cmdBuffers[g_vk.frameIndex];
+	VK_SuspendFramePass(g_vk, cmd);         // no-op if the pass is not open yet
+	s_guiImageTex.Upload(g_vk, cmd, g_vk.frameIndex);
+	VK_EnsureFramePass(g_vk, cmd);          // (re)open it for the draw
+
+	// Placement: identical to vkchain_gui_draw_quad above.
+	const bool mirrorY = s_uiOverlayActive;
+	const float scaleY = 1024.0f / 768.0f;
+	const float minx = x - width * 0.5f,  maxx = x + width * 0.5f;
+	const float ylo = y - height * 0.5f, yhi = y + height * 0.5f;
+	const float miny = (mirrorY ? (768.0f - ylo) : ylo) * scaleY;
+	const float maxy = (mirrorY ? (768.0f - yhi) : yhi) * scaleY;
+
+	const GuiBeamMap m = s_uiOverlayActive ? ComputeUiOverlayMap()
+	                                       : ComputeGuiBeamMap();
+	float x0, y0, x1, y1;
+	GuiBeamToWindowPx(m, minx, miny, x0, y0);
+	GuiBeamToWindowPx(m, maxx, maxy, x1, y1);
+
+	const float L = (x0 < x1) ? x0 : x1;
+	const float R = (x0 < x1) ? x1 : x0;
+	const float B = (y0 < y1) ? y0 : y1;
+	const float T = (y0 < y1) ? y1 : y0;
+
+	// RecordRect draws a top-row-first image the right way up by default.
+	g_screenQuad.RecordRect(g_vk, cmd, g_vk.frameIndex,
+		s_guiImageTex.View(g_vk.frameIndex), s_guiImageTex.Sampler(),
+		L, B, R, T, g_vk.swapchainExtent.width, g_vk.swapchainExtent.height,
+		/*flipUV_Y=*/false, RGB_WHITE, /*uvRotation=*/0, SQBlendVK::None);
 }
 
 // ---------------------------------------------------------------------------

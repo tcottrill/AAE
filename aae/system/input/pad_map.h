@@ -11,6 +11,7 @@
 // layout block in joystick.h; every gamepad-class device fills joy[] in
 // this order regardless of how the OS reports it.
 //==============================================================================
+#include <cstddef>
 #include <cstdint>
 
 #include "joystick.h"   // AAE_JOYBTN_* chord bits (Win32-free header)
@@ -155,6 +156,30 @@ bool pad_slot_before(int rankA, bool demotedA, int evnumA,
 // Steam virtual twin, so Player 2 was that twin and the new pad was Player 3.
 // `slotDemoted[i]` says whether slot i holds a demoted pad.
 int pad_hotplug_slot(const bool* slotDemoted, int numSlots, int newRank, bool newDemoted);
+
+// A demoted pad (Steam's virtual copy of a pad Steam is not hiding) gets NO
+// slot while a physical gamepad is connected. It repeats the physical pad's
+// input a moment later, so as a second device it played Player 2 - and on a
+// SteamOS desktop that put a late second hand on the controls: double moves
+// in the frontend and lag in games. With no physical gamepad (Steam Deck
+// built-in controls on the desktop: only the virtual pad is readable) it is
+// the controller and is kept.
+bool pad_leave_out_steam_copy(bool demoted, bool physicalGamepadPresent);
+
+// Identity for a pad with no /dev/input/by-id entry (Bluetooth pads, uinput
+// pads). Older builds used the event number, which the kernel hands out in
+// probe order: a saved Player assignment could come back on another device,
+// and a pad that reconnected could take another pad's slot. This is built
+// from what does not change: "pad_vvvv_pppp_" then the device's unique id
+// (a Bluetooth pad's address) or, without one, its name. Only letters, digits,
+// '_' and '-', so it is safe in aae.ini. `out` is always terminated.
+void pad_stable_identity(uint16_t vid, uint16_t pid, const char* uniq,
+                         const char* name, char* out, size_t outSize);
+
+// True for an identity of the old event-number form, "_dev_input_event<N>"
+// (what joy_playerN_id holds in an aae.ini written by an older build);
+// *evnum gets N. evnum may be null.
+bool pad_legacy_event_identity(const char* identity, int* evnum);
 
 // Combos must be held this many consecutive polls to fire.
 constexpr int PAD_COMBO_CONFIRM_FRAMES = 2;

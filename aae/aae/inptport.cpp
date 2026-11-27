@@ -87,6 +87,15 @@ TODO:	remove the 1 analog device per port limitation
 #include "osdepend.h"
 #include "os_input.h"
 #include "config.h"     // config.debug_profile_code (analog settings log)
+#include "cab_shift.h"  // CabShiftOut: cabinet Start 1 shift layer
+#include "analog_map.h"       // analog control decisions (pure helpers)
+#include "analog_cfg_block.h" // per-game analog cfg trailing block
+#include <vector>
+#include "joystick.h"         // joy[], num_joysticks, joystick_find_by_id
+#include "joy_shape_pass.h"   // joystick_get_shape_settings (dead zone per device type)
+#include "stick_shape.h"      // stickshape::ToInt8
+#include "dial_turns.h"       // dial_original_counts_per_turn (SPINNER 1:1)
+#include "input_settings.h"   // input_settings_mouse_counts_per_turn (SPINNER 1:1)
 
 
 /* Use the MRU code for 4way joysticks */
@@ -103,6 +112,48 @@ static unsigned short input_vblank[MAX_INPUT_PORTS];
 static struct InputPort* input_analog[MAX_INPUT_PORTS];
 static int input_analog_current_value[MAX_INPUT_PORTS], input_analog_previous_value[MAX_INPUT_PORTS];
 static int input_analog_init[MAX_INPUT_PORTS];
+
+/* Per analog port: the saved choice, this frame's resolution, the Speed remainder and last frame's stick value. */
+struct AnalogPortState
+{
+	AnalogControlCfg cfg;
+	AnalogResolved res;
+	SpeedAcc acc;
+	float prev_v;
+	AnalogSource last_src;   /* the source used on the previous frame: a change resets prev_v and acc */
+	float dial_rem;          /* SPINNER 1:1: the fraction carried between frames */
+};
+static AnalogPortState analog_state[MAX_INPUT_PORTS];
+
+static void analog_state_reset_one(AnalogPortState& s)
+{
+	s.cfg = AnalogControlCfg();
+	s.res = AnalogResolved();
+	s.res.src = AnalogSource();
+	s.res.mode = AnalogMode::Auto;
+	s.res.is_auto_src = true;
+	s.res.binding_missing = false;
+	s.acc = SpeedAcc();
+	s.prev_v = 0.f;
+	s.last_src = AnalogSource();
+	s.dial_rem = 0.f;
+}
+
+static void analog_state_reset(void)
+{
+	for (int i = 0; i < MAX_INPUT_PORTS; i++)
+		analog_state_reset_one(analog_state[i]);
+}
+
+AnalogControlCfg* analog_control_cfg(int port)
+{
+	return (port >= 0 && port < MAX_INPUT_PORTS) ? &analog_state[port].cfg : 0;
+}
+
+const AnalogResolved* analog_control_resolved(int port)
+{
+	return (port >= 0 && port < MAX_INPUT_PORTS) ? &analog_state[port].res : 0;
+}
 
 static int mouse_delta_x[OSD_MAX_JOY_ANALOG], mouse_delta_y[OSD_MAX_JOY_ANALOG];
 static int analog_current_x[OSD_MAX_JOY_ANALOG], analog_current_y[OSD_MAX_JOY_ANALOG];
@@ -332,6 +383,21 @@ int input_type_key(int type)
 	return OSD_KEY_NONE;
 }
 
+// ---------------------------------------------------------------------------
+// input_type_joy
+// The joystick counterpart: the current joystick binding for an input type
+// with a row in inputport_defaults[], or 0 (none) if there is no row. Used
+// for Open Menu / Pause / Cancel and for the cabinet Start 1 shift layer.
+// ---------------------------------------------------------------------------
+int input_type_joy(int type)
+{
+	for (int i = 0; inputport_defaults[i].type != IPT_END; ++i) {
+		if (inputport_defaults[i].type == (UINT32)type)
+			return inputport_defaults[i].joystick;
+	}
+	return 0;
+}
+
 /* The compiled default table as built, captured once before default.cfg is
  * applied. default.cfg used to overwrite every entry of inputport_defaults[]
  * wholesale and was re-saved at every exit, so once the file existed no
@@ -357,6 +423,21 @@ static void capture_compiled_defaults(void)
 		i++;
 	}
 	compiled_def_count = i;
+}
+
+int input_default_binding(UINT32 type, int* keyboard, int* joystick)
+{
+	capture_compiled_defaults();
+	for (int i = 0; i < compiled_def_count && inputport_defaults[i].type != IPT_END; i++)
+	{
+		if (inputport_defaults[i].type == type)
+		{
+			if (keyboard) *keyboard = compiled_def_key[i];
+			if (joystick) *joystick = compiled_def_joy[i];
+			return 1;
+		}
+	}
+	return 0;
 }
 
 static void load_default_keys(void)
@@ -473,11 +554,64 @@ static void writeip(void* f, struct InputPort* in)
 	writeword(f, in->joystick);
 }
 
+/* Which input_analog[] ports hold an analog control (input_analog[] itself is not filled at load time). */
+static int analog_ports_of_machine(bool* is_analog /* MAX_INPUT_PORTS */)
+{
+	int port = -1;
+	for (int i = 0; i < MAX_INPUT_PORTS; i++)
+		is_analog[i] = false;
+	for (struct InputPort* in = Machine->input_ports; in->type != IPT_END; in++)
+	{
+		if (in->type == IPT_PORT)
+		{
+			port++;
+			continue;
+		}
+		const int t = in->type & ~IPF_MASK;
+		if (port >= 0 && port < MAX_INPUT_PORTS && t > IPT_ANALOG_START && t < IPT_ANALOG_END)
+			is_analog[port] = true;
+	}
+	return port + 1;
+}
+
+/* Reads the optional trailing analog block (after both port arrays) and applies its valid entries. */
+static void load_analog_cfg_block(void* f)
+{
+	std::vector<uint8_t> buf;
+	uint8_t chunk[1024];
+	while (buf.size() < 65536)
+	{
+		const int n = osd_fread(f, chunk, sizeof(chunk));
+		if (n <= 0)
+			break;
+		buf.insert(buf.end(), chunk, chunk + n);
+	}
+	if (buf.empty())
+		return;
+
+	std::vector<AnalogCfgEntry> entries;
+	if (!analog_cfg_decode(buf.data(), buf.size(), entries))
+	{
+		LOG_INFO("analog cfg block ignored (unreadable)");
+		return;
+	}
+	bool is_analog[MAX_INPUT_PORTS];
+	const int port_count = analog_ports_of_machine(is_analog);
+	for (size_t i = 0; i < entries.size(); i++)
+	{
+		if (!analog_cfg_entry_valid(entries[i], is_analog, port_count < MAX_INPUT_PORTS ? port_count : MAX_INPUT_PORTS))
+			continue;
+		*analog_control_cfg(entries[i].port) = entries[i].cfg;
+	}
+}
+
 int load_input_port_settings(void)
 {
 	void* f;
 
 	LOG_INFO("Setting Default Keys");
+
+	analog_state_reset();   // every path, including no cfg file
 
 	load_default_keys();
 
@@ -543,6 +677,9 @@ int load_input_port_settings(void)
 				goto getout;
 			in++;
 		}
+
+		/* optional trailing block: per-game analog control choices */
+		load_analog_cfg_block(f);
 
 	getout:
 		osd_fclose(f);
@@ -662,6 +799,28 @@ void save_input_port_settings(void)
 			writeip(f, in);
 			in++;
 		}
+
+		/* trailing analog block, only when a control is not at its default */
+		{
+			std::vector<AnalogCfgEntry> entries;
+			for (int p = 0; p < MAX_INPUT_PORTS; p++)
+			{
+				const AnalogControlCfg* c = analog_control_cfg(p);
+				if (c && !analog_cfg_is_default(*c))
+				{
+					AnalogCfgEntry e;
+					e.port = static_cast<uint8_t>(p);
+					e.cfg = *c;
+					entries.push_back(e);
+				}
+			}
+			if (!entries.empty())
+			{
+				std::vector<uint8_t> block;
+				analog_cfg_encode(entries.data(), static_cast<int>(entries.size()), block);
+				osd_fwrite(f, block.data(), static_cast<int>(block.size()));
+			}
+		}
 		osd_fclose(f);
 	}
 }
@@ -760,7 +919,48 @@ static int port_joy_pressed(const struct InputPort* in, int joy)
 	if (basetype >= IPT_JOYSTICKRIGHT_UP && basetype <= IPT_JOYSTICKRIGHT_RIGHT &&
 		(in->type & IPF_PLAYERMASK) == IPF_PLAYER1)
 		return osd_joy_pressed_fire_stick(joy);
+	/* 4-way direction inputs: an analog stick reports one direction at a time. */
+	if (basetype >= IPT_JOYSTICK_UP && basetype <= IPT_JOYSTICKLEFT_RIGHT && (in->type & IPF_4WAY))
+		return osd_joy_pressed_4way(joy);
 	return osd_joy_pressed(joy);
+}
+
+/* The joystick half of a digital port bit as the GAME should see it, with the
+   cabinet Start 1 shift layer applied (cab_shift.h, osd_cab_shift_poll):
+
+     - Start 1 is not passed on while it is held. If it is released without
+       having been used as shift, the game gets a short press at that moment.
+     - While Start 1 is held, Start 2 and Player 1's stick are withheld: they
+       are the second half of a shift combination, not game input.
+
+   Only a Start 1 bound to the same joystick code as the global table is
+   substituted - that is the button the shift layer is watching. With the
+   layer off this is exactly port_joy_pressed. Keyboard bindings are not
+   touched. */
+static int cab_port_joy_pressed(const struct InputPort* in, int joy)
+{
+	if (joy == 0 || joy == IP_JOY_NONE)
+		return 0;
+
+	if (osd_cab_shift_active())
+	{
+		const CabShiftOut* cab = osd_cab_shift();
+		const int basetype = (in->type & ~IPF_MASK);
+
+		if (basetype == IPT_START1 && joy == input_type_joy(IPT_START1))
+			return cab->start1_to_game ? 1 : 0;
+
+		if (cab->swallow)
+		{
+			if (basetype == IPT_START2)
+				return 0;
+			if (basetype >= IPT_JOYSTICK_UP && basetype <= IPT_JOYSTICKLEFT_RIGHT &&
+				(in->type & IPF_PLAYERMASK) == IPF_PLAYER1)
+				return 0;
+		}
+	}
+
+	return port_joy_pressed(in, joy);
 }
 
 int input_port_joy(const struct InputPort* in)
@@ -809,6 +1009,90 @@ void inputport_vblank_begin(void)
 			input_port_value[port] ^= input_vblank[port];
 		}
 	}
+}
+
+static AnalogDev analog_dev_from_index(int idx)
+{
+	AnalogDev d;
+	if (idx < 0 || idx >= num_joysticks || idx >= MAX_JOYSTICKS)
+		return d;
+	d.joy_index = idx;
+	d.present = true;
+	d.is_gamepad = joy[idx].is_gamepad != 0;
+	d.num_sticks = joy[idx].num_sticks;
+	JoyDeviceShape shape;
+	if (joystick_get_device_shape(idx, &shape))
+	{
+		// The device's resolved class and dead zone (class, device and game layers).
+		d.tuned_gamepad = shape.cls == JoyClass::Gamepad;
+		d.deadzone = shape.params.deadzone;
+	}
+	else
+	{
+		const JoyShapeSettings ss = joystick_get_shape_settings();
+		d.tuned_gamepad = d.is_gamepad;
+		d.deadzone = d.is_gamepad ? ss.pad.deadzone : ss.arcade.deadzone;
+	}
+	return d;
+}
+
+/* True when an IPT_JOYSTICK* input of the same player uses decjoy or incjoy as its joystick code. */
+static bool player_joystick_input_uses_codes(int playerBits, int decjoy, int incjoy)
+{
+	if (!Machine || !Machine->input_ports)
+		return false;
+	for (const struct InputPort* p = Machine->input_ports; p->type != IPT_END; ++p)
+	{
+		const int t = p->type & ~IPF_MASK;
+		if (t < IPT_JOYSTICK_UP || t > IPT_JOYSTICKLEFT_RIGHT)
+			continue;
+		if ((p->type & IPF_PLAYERMASK) != playerBits)
+			continue;
+		const int c = input_port_joy(p);
+		if (c != 0 && c != IP_JOY_NONE && (c == decjoy || c == incjoy))
+			return true;
+	}
+	return false;
+}
+
+/* Once per frame per analog port: which stick drives it, and how. Runs again every frame, so a
+   device that is plugged or unplugged is picked up (or dropped) on the next one. */
+static void resolve_analog_port(int port)
+{
+	AnalogPortState& st = analog_state[port];
+	const struct InputPort* in = input_analog[port];
+	if (!in || (in->type & IPF_CHEAT))
+		return;
+
+	const int type = in->type & ~IPF_MASK;
+	const int decjoy = input_port_joy(in);
+	const int incjoy = input_port_joy(in + 1);
+
+	/* the device the codes' joystick number resolves to, and Player 1's */
+	AnalogDev codeDev;
+	JoyCodeInfo dci;
+	if (joy_code_decode(decjoy, &dci))
+		codeDev = analog_dev_from_index(osd_joy_resolve(dci.joy));
+	const AnalogDev p1Dev = analog_dev_from_index(osd_joy_resolve(0));
+
+	AnalogPortInfo pi;
+	pi.is_paddle = (type == IPT_PADDLE);
+	pi.is_speed_type = (type == IPT_DIAL || type == IPT_TRACKBALL_X || type == IPT_TRACKBALL_Y);
+	pi.is_adstick = (type == IPT_AD_STICK_X || type == IPT_AD_STICK_Y);
+	pi.min = IP_GET_MIN(in);
+	pi.max = IP_GET_MAX(in);
+	if (pi.min > pi.max)
+		pi.min -= (in->mask > 0xff) ? 0x10000 : 0x100;
+	pi.def = in->default_value;
+	pi.player_joy_inputs_on_codes = player_joystick_input_uses_codes(in->type & IPF_PLAYERMASK, decjoy, incjoy);
+
+	const AnalogSource autoSrc = analog_auto_source(decjoy, incjoy, codeDev, p1Dev);
+	const AnalogDev autoDev = analog_dev_from_index(autoSrc.joy_index);
+
+	const int boundIndex = (st.cfg.kind != 0) ? joystick_find_by_id(st.cfg.dev_id) : -1;
+	const AnalogDev boundDev = analog_dev_from_index(boundIndex);
+
+	st.res = analog_resolve(st.cfg, boundIndex, boundDev, autoSrc, autoDev, pi);
 }
 
 void update_analog_port(int port)
@@ -889,11 +1173,85 @@ void update_analog_port(int port)
 		delta = mouse_delta_x[player];
 	else
 		delta = mouse_delta_y[player];
+	delta *= analog_mouse_scale(in->mask, is_stick != 0);   /* wide absolute sticks: mouse scaled to port width */
+
+	/* SPINNER 1:1 (a dial only): this mouse's counts become the stored delta that makes one turn of the
+	   user's spinner equal one turn of the original control. Everything else runs as before. */
+	if (type == IPT_DIAL)
+	{
+		AnalogPortState& dst = analog_state[port];
+		bool applied = false;
+		if (dst.cfg.dial_1to1 == 1)
+		{
+			const int original = dial_original_counts_per_turn(Machine->gamedrv->name);
+			const float device_cpt = input_settings_mouse_counts_per_turn(player);
+			const struct InputPort* drv_in = Machine->gamedrv->input_ports + (in - Machine->input_ports);
+			const int sens_default = IP_GET_SENSITIVITY(drv_in);
+			if (original > 0 && device_cpt > 0.f && sens_default > 0)
+			{
+				delta = dial_1to1_step(mouse_delta_x[player], original, device_cpt, sens_default, dst.dial_rem);
+				applied = true;
+			}
+		}
+		if (!applied)
+			dst.dial_rem = 0.f;
+	}
+
+	/* The stick that drives this control (resolved this frame): its value, and what it does to the control. */
+	AnalogPortState& ast = analog_state[port];
+	const bool has_src = ast.res.src.kind != AnalogSrcKind::None;
+	float stick_v = 0.f;
+	if (has_src)
+	{
+		int present = 0;
+		const float raw = osd_analog_source_read(ast.res.src, &present);
+		stick_v = present ? analog_source_value(raw, ast.res.src) : 0.f;
+	}
+	/* A different source than last frame (rebind, hot-plug, unplug): nothing has "just moved", and the
+	   Speed remainder of the old source must not leak into the new one. */
+	if (!analog_source_equal(ast.last_src, ast.res.src))
+	{
+		ast.prev_v = stick_v;
+		ast.acc = SpeedAcc();
+		ast.last_src = ast.res.src;
+	}
+	const float stick_prev_v = ast.prev_v;
+	ast.prev_v = stick_v;
+
+	AnalogStep step;
+	if (type == IPT_PADDLE || type == IPT_DIAL || type == IPT_TRACKBALL_X || type == IPT_TRACKBALL_Y)
+	{
+		const bool unipolar = has_src && analog_source_unipolar(ast.res.src);
+		const AnalogDev sdev = analog_dev_from_index(ast.res.src.joy_index);
+		const float floor_v = (ast.res.src.kind == AnalogSrcKind::Trigger || (sdev.present && sdev.deadzone <= 0.f)) ? 0.05f : 0.f;
+
+		AnalogStepIn si = { ast.res.mode, has_src, ast.res.is_auto_src || ast.res.same_as_auto, stick_v, stick_prev_v,
+		                    keydelta, floor_v, (in->type & IPF_REVERSE) != 0, sensitivity, min, max, unipolar };
+		step = analog_port_step(si, ast.acc);
+
+		if (step.absolute)
+		{
+			current = step.stored;
+			if (check_bounds)
+			{
+				if (current * sensitivity / 100 < min)
+					current = min * 100 / sensitivity;
+				if (current * sensitivity / 100 > max)
+					current = max * 100 / sensitivity;
+			}
+			input_analog_current_value[port] = current;
+			return;
+		}
+	}
 
 	if (osd_key_pressed_for(player, deckey)) delta -= keydelta;
 	if (osd_key_pressed_for(player, inckey)) delta += keydelta;
-	if (osd_joy_pressed(decjoy)) delta -= keydelta;
-	if (osd_joy_pressed(incjoy)) delta += keydelta;
+	if (!step.suppress_codes)
+	{
+		if (osd_joy_pressed(decjoy)) delta -= keydelta;
+		if (osd_joy_pressed(incjoy)) delta += keydelta;
+	}
+	delta += step.stick_delta;   /* before the IPF_REVERSE negation below */
 
 	if (in->type & IPF_REVERSE) delta = -delta;
 
@@ -904,15 +1262,23 @@ void update_analog_port(int port)
 		/* center stick */
 		if ((delta == 0) && (in->type & IPF_CENTER))
 		{
-			if (current > default_value)
-				delta = -100 / sensitivity;
-			if (current < default_value)
-				delta = 100 / sensitivity;
+			if (ast.cfg.centre_speed != 0)
+			{
+				/* CENTRE SPEED: that many stored counts per frame, never past the default */
+				delta = analog_centre_step(current, default_value, ast.cfg.centre_speed);
+			}
+			else
+			{
+				if (current > default_value)
+					delta = -100 / sensitivity;
+				if (current < default_value)
+					delta = 100 / sensitivity;
+			}
 		}
 
 		/* An analog joystick which is not at zero position (or has just */
 		/* moved there) takes precedence over all other computations */
-		/* analog_x/y holds values from -128 to 128 (yes, 128, not 127) */
+		/* analog_x/y holds values from -127 to 127 (ToInt8) */
 
 		if (axis == X_AXIS)
 		{
@@ -925,6 +1291,13 @@ void update_analog_port(int port)
 			prev = analog_previous_y[player];
 		}
 
+		/* An explicit stick-axis binding replaces the player's analog stick input. */
+		if (has_src && !ast.res.is_auto_src)
+		{
+			new1 = stickshape::ToInt8(stick_v);
+			prev = stickshape::ToInt8(stick_prev_v);
+		}
+
 		if ((new1 != 0) || (new1 - prev != 0))
 		{
 			delta = 0;
@@ -935,33 +1308,8 @@ void update_analog_port(int port)
 				prev = -prev;
 			}
 
-			/* apply sensitivity using a logarithmic scale */
-			if (in->mask > 0xff)
-			{
-				if (new1 > 0)
-				{
-					current = (int)(pow(new1 / 32768.0, 100.0 / sensitivity) * (max - in->default_value)
-						+ in->default_value) * 100 / sensitivity;
-				}
-				else
-				{
-					current = (int)(pow(-new1 / 32768.0, 100.0 / sensitivity) * (min - in->default_value)
-						+ in->default_value) * 100 / sensitivity;
-				}
-			}
-			else
-			{
-				if (new1 > 0)
-				{
-					current = (int)(pow(new1 / 128.0, 100.0 / sensitivity) * (max - in->default_value)
-						+ in->default_value) * 100 / sensitivity;
-				}
-				else
-				{
-					current = (int)(pow(-new1 / 128.0, 100.0 / sensitivity) * (min - in->default_value)
-						+ in->default_value) * 100 / sensitivity;
-				}
-			}
+			/* apply sensitivity using a logarithmic scale (8-bit stick, any port width) */
+			current = analog_stick_to_stored(new1, sensitivity, min, max, in->default_value);
 		}
 	}
 
@@ -1216,8 +1564,17 @@ void update_input_ports(void)
 				{
 					input_vblank[port] ^= in->mask;
 
+					// Once per run, not once per frame: Warlords put 30 of
+					// these a second in the log, 4,690 lines in one session.
 					if (Machine->drv->vblank_duration == 0)
-						LOG_DEBUG("Warning: you are using IPT_VBLANK with vblank_duration = 0. You need to increase vblank_duration for IPT_VBLANK to work.\n");
+					{
+						static bool s_warned = false;
+						if (!s_warned)
+						{
+							s_warned = true;
+							LOG_DEBUG("Warning: you are using IPT_VBLANK with vblank_duration = 0. You need to increase vblank_duration for IPT_VBLANK to work.\n");
+						}
+					}
 				}
 
 				/* If it's an analog control, handle it appropriately */
@@ -1278,7 +1635,7 @@ void update_input_ports(void)
 					// Standard MAME input handling for all other types
 					//////////////////////////////////////////////////////
 					else if ((key != 0 && key != IP_KEY_NONE && osd_key_pressed_for(kplayer, key)) ||
-						(joy != 0 && joy != IP_JOY_NONE && port_joy_pressed(in, joy)))
+						cab_port_joy_pressed(in, joy))
 					{
 						/* skip if coin input and it's locked out
 						if ((in->type & ~IPF_MASK) >= IPT_COIN1 &&
@@ -1460,6 +1817,7 @@ void inputport_vblank_end(void)
 		in = input_analog[i];
 		if (in)
 		{
+			resolve_analog_port(i);   /* once per frame: hotplug-safe */
 			update_analog_port(i);
 		}
 	}

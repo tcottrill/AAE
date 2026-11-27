@@ -22,7 +22,32 @@
 //     output-compare register, TCSR) and the OCI/TOI timer interrupts
 //     (vectors $FFF4/$FFF2). Internal RAM $80-$FF is mapped by the driver
 //     like any other RAM, as with the 6802. Added for the Irem M52 sound
-//     board (Moon Patrol); modeled on MAME 0.57 m6800.c.
+//     board (Moon Patrol); modeled on MAME 0.57 m6800.c. Instruction timing
+//     comes from the MC6803 datasheet cycle table (k_cycles_6803, = MAME
+//     cycles_6803), NOT the 6800 counts: the 6801 is faster on most
+//     instructions (until 2026-11-25 6803 mode ran on the 6800 counts, so the
+//     Moon Patrol sound CPU executed too few instructions per second).
+//   - HD6301 MODE (set_hd6301_mode): the Hitachi HD6301/HD63701 is a 6801
+//     superset, so this switches 6803 mode on as well and adds XGDX ($18),
+//     SLP ($1A) and the read-modify-write-immediate group AIM/OIM/EIM/TIM
+//     ($71/$61, $72/$62, $75/$65, $7B/$6B). Differences from 6803 mode:
+//       * Undefined opcodes TRAP: the stacked PC points at the bad opcode and
+//         the CPU vectors through $FFEE (the 6800/6803 just log and go on).
+//       * Per-instruction cycles come from the HD6301/HD6303 datasheet table
+//         (MAME cycles_63701), not the 6800 counts; the 6301 is much faster.
+//       * SLP parks the CPU WITHOUT stacking anything (unlike WAI). Any NMI,
+//         IRQ or enabled timer flag wakes it, EVEN with CC.I set; with I set
+//         the CPU just resumes after SLP, otherwise the normal full-frame
+//         interrupt is taken.
+//       * RAM control register $14: bit 7 (standby-power flag) survives
+//         reset(), bit 6 (RAM enable) is forced on by reset(), unused bits
+//         read 1. The Namco System 1 MCU tells a warm start from a cold
+//         power-on by that bit 7. Internal RAM disable (bit 6 = 0) is NOT
+//         emulated: the driver maps $80-$FF as plain RAM.
+//     Added for the Namco System 1 MCU; modeled on MAME m6801/hd6301.
+//   - cpu_yield support (request_yield): same contract as cpu_m6809, so a
+//     memory-write handler can end the running exec() early and let the
+//     scheduler switch CPUs (MAME scheduler().synchronize()).
 //   - Style modeled on cpu_m6809: a flat class with a big switch in step().
 //     The 6800's four addressing modes (immediate / direct / indexed / extended)
 //     are far simpler than the 6809's postbyte scheme, so the accumulator opcode
@@ -42,6 +67,8 @@
 //     6801/6803 version for the whole family.
 //
 // 2026-08-09  TC  Initial implementation.
+// 2026-11-25  TC  HD6301/HD63701 mode, cpu_yield support.
+// 2026-11-25  TC  6803 mode uses the MC6803 datasheet cycle counts.
 // -----------------------------------------------------------------------------
 
 #ifndef _CPU_M6800_H_
@@ -119,6 +146,17 @@ public:
     void     m6800_Cause_Interrupt(int type);
     void     m6800_Clear_Pending_Interrupts();
 
+    // ---- MAME-style scheduler().synchronize() support ----------------------
+    // Requests that exec() stop as soon as the step() in progress finishes,
+    // returning fewer cycles than it was asked to run, instead of running its
+    // full budget. Set by cpu_control's cpu_yield() (via a memory-write
+    // handler called from WITHIN step()) when this CPU is active_cpu; cleared
+    // at the top of the next exec() call so a request never outlives the
+    // exec() call it was meant for. See cpu_yield() in cpu_control.cpp for
+    // the scheduler-side half of this (it has to notice the short return and
+    // hand control to the other CPU).
+    void     request_yield() { m_yield_requested = true; }
+
     // Test/debug register accessors (read-only snapshots).
     uint8_t  GetA()  const { return m_A; }
     uint8_t  GetB()  const { return m_B; }
@@ -133,6 +171,10 @@ public:
     using m6803_port_out_t = void    (*)(int port, uint8_t data);
 
     void set_m6803_mode(bool on) { m_is_6803 = on; }
+    // HD6301/HD63701 is a 6801 superset: every 6803-mode behaviour (register
+    // block, timer, CPX carry, 6801 opcodes) stays on, so enabling it also
+    // forces 6803 mode.
+    void set_hd6301_mode(bool on) { m_is_6301 = on; if (on) m_is_6803 = true; }
     void set_m6803_ports(m6803_port_in_t in, m6803_port_out_t out)
     {
         m_port_in = in;
@@ -165,6 +207,8 @@ private:
     bool m_nmi_line = false;
     bool m_irq_line = false;
     bool m_wai      = false;  // WAI: registers pre-stacked, waiting for an interrupt
+    bool m_slp      = false;  // SLP (HD6301): asleep, NOTHING stacked, any wake source ends it
+    bool m_yield_requested = false; // scheduler asked us to stop early (see request_yield())
 
     // ---- 6803 mode state ---------------------------------------------------
     // TCSR bits (hardware layout): OLVL/IEDG/ETOI/EOCI/EICI are writable,
@@ -176,6 +220,8 @@ private:
         TCSR_OCF  = 0x40, TCSR_ICF  = 0x80,
     };
     bool m_is_6803 = false;
+    bool m_is_6301 = false;                // HD6301 extras on top of 6803 mode
+    uint8_t  m_ram_ctrl = 0;               // $14 RAM control: b7 standby flag, b6 RAM enable
     m6803_port_in_t  m_port_in  = nullptr;
     m6803_port_out_t m_port_out = nullptr;
     uint8_t  m_p1ddr = 0, m_p2ddr = 0;     // data direction registers
@@ -193,6 +239,12 @@ private:
         return m_is_6803 &&
             (((m_tcsr & TCSR_OCF) && (m_tcsr & TCSR_EOCI)) ||
              ((m_tcsr & TCSR_TOF) && (m_tcsr & TCSR_ETOI)));
+    }
+    // Anything that ends an SLP: NMI, IRQ or an enabled timer flag, regardless
+    // of CC.I (the mask only decides whether the interrupt is then TAKEN).
+    bool     sleep_wake_pending() const
+    {
+        return m_nmi_line || m_irq_line || timer_irq_ready();
     }
 
     // ---- Debug / memory options -------------------------------------------

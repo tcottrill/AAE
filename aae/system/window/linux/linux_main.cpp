@@ -30,6 +30,10 @@
 #include <X11/Xlib.h>   // screen-size probe below; the window owns its own Display
 #include <X11/Xatom.h>  // XA_CARDINAL - the _NET_WORKAREA read below
 
+#include <fcntl.h>      // open - single-instance lock
+#include <sys/file.h>   // flock
+#include <unistd.h>     // close
+
 #include <algorithm> // std::max - window margins below
 #include <chrono>   // frame-pacing instrumentation in main()
 #include <cmath>    // lroundf - aspect sizing below
@@ -107,7 +111,7 @@ void WindowUtil_UpdateAspect(float gameAspect)
 
 // Message box equivalent. There is no portable dialog here and AAE has no
 // toolkit dependency, so this logs at error level - which is visible on the
-// console and in systemlog.txt - rather than silently swallowing the message.
+// console and in aae_log.txt - rather than silently swallowing the message.
 void allegro_message(const char* title, const char* message)
 {
 	LOG_ERROR("%s: %s", title ? title : "MESSAGE", message ? message : "");
@@ -377,6 +381,41 @@ static void SizeFromWayland(bool explicitSize, int cfgScreenW, int cfgScreenH)
 }
 #endif // AAE_HAVE_WAYLAND
 
+// Take an exclusive lock on aae.lock in the data directory (AAE_DATA_DIR, or
+// the working directory without it). The lock belongs to the open file, so
+// the kernel drops it when this process ends however it ends: a crash leaves
+// nothing stale behind. flock works across Flatpak sandboxes, which share the
+// data directory but not process ids.
+//
+// Returns false when another copy holds it. That copy is named on stderr and
+// in aae-second-instance.txt beside the lock, since a launch from Steam's
+// Game Mode has no terminal to read.
+static bool AcquireSingleInstanceLock()
+{
+	std::string dir;
+	if (const char* d = std::getenv("AAE_DATA_DIR")) dir = d;
+	if (!dir.empty() && dir.back() != '/') dir += '/';
+
+	const std::string lockPath = dir + "aae.lock";
+	const int fd = open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+	if (fd < 0) return true;                 // cannot tell (read-only folder): run
+
+	if (flock(fd, LOCK_EX | LOCK_NB) == 0)
+		return true;                         // held, on purpose, until the process ends
+
+	close(fd);
+	static const char kMsg[] =
+		"AAE is already running, so this second copy did not start.\n"
+		"Two copies read the same controllers and play over each other.\n"
+		"To stop a copy that is stuck: flatpak kill io.github.tcottrill.AAE\n";
+	std::fputs(kMsg, stderr);
+	if (FILE* f = std::fopen((dir + "aae-second-instance.txt").c_str(), "w")) {
+		std::fputs(kMsg, f);
+		std::fclose(f);
+	}
+	return false;
+}
+
 int main(int argc, char** argv)
 {
 	// Frontend mode is decided before anything can fail: -frontend, or an
@@ -384,7 +423,15 @@ int main(int argc, char** argv)
 	procres_set_frontend_mode(aae_cmdline_has(argc, argv, "-frontend") ||
 	                          aae_find_game_arg(argc, argv) >= 0);
 
-	Log::open("systemlog.txt");
+	// One copy at a time. A second copy reads the same controllers (evdev is
+	// not tied to window focus), plays the same game a little out of step and
+	// writes over the same aae_log.txt: the sound comes out doubled and
+	// lagging, and the log is scrambled. Checked before the log is opened so
+	// the running copy's log is left alone.
+	if (!AcquireSingleInstanceLock())
+		return 1;
+
+	Log::open("aae_log.txt");
 	// Build stamp. Without one, "am I running the build you just gave me?"
 	// could only be answered by grepping the binary for strings that happened
 	// to be new - which wasted a round trip on a 300MB bundle. The window

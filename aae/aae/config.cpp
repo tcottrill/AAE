@@ -18,6 +18,9 @@
 #include "path_helper.h"
 #include "process_result.h"
 #include "aae_video_vk/hdr_math.h"
+#include "joy_shape_pass.h"
+#include "input_settings.h"
+#include <cstring>
 #include <string>
 #include <cstdio>
 #include <cmath>
@@ -25,6 +28,219 @@
 char g_aaeIniPath[MAX_PATH];
 char g_videoIniPath[MAX_PATH];
 char g_gameIniPath[MAX_PATH];
+
+// ----------------------------------------------------------------------
+// Built-in defaults for the picture settings (beam, mono CRT, color CRT).
+// One set of values for two users: setup_config() below, as the fallback
+// when aae.ini has no entry, and config_reset_picture_defaults(), which the
+// menu's RESET row calls. Keep them here so the two cannot drift apart.
+// ----------------------------------------------------------------------
+namespace {
+    // Beam
+    constexpr int   kDefMLine          = 20;      // beam width 2.0
+    constexpr int   kDefVecGlow        = 5;
+    constexpr int   kDefVecTrail       = 1;
+    constexpr int   kDefGlowFilter     = 0;
+    constexpr int   kDefGain           = 1;
+    constexpr float kDefLineSmoothing  = 1.0f;
+    constexpr float kDefCornerStrength = 0.85f;
+    constexpr int   kDefShotsTextured  = 1;
+    // Pyramid glow. On the Pi 5 (Mesa v3d, the only aarch64 target) the same
+    // values render visibly hotter than on desktop drivers, so every default
+    // is halved there.
+#if defined(__linux__) && defined(__aarch64__)
+    constexpr float kDefGlow2Gain   = 5.0f;
+    constexpr float kDefGlow2Spread = 0.5f;
+    constexpr float kDefGlow2Tail   = 0.3f;
+    constexpr float kDefGlow2Core   = 0.5f;
+    // Raster CRT treatment: a cheap texture overlay, and no mono pass.
+    constexpr const char* kDefRasterEffect = "scanlines.png";
+    constexpr int   kDefMonoEnable  = 0;
+#else
+    constexpr float kDefGlow2Gain   = 10.0f;
+    constexpr float kDefGlow2Spread = 1.0f;
+    constexpr float kDefGlow2Tail   = 0.6f;
+    constexpr float kDefGlow2Core   = 1.0f;
+    constexpr const char* kDefRasterEffect = "NONE";
+    constexpr int   kDefMonoEnable  = 1;
+#endif
+    // Mono monitor
+    constexpr float kDefMonoBlurH          = 0.8f;
+    constexpr float kDefMonoBlurV          = 0.35f;
+    constexpr float kDefMonoHalation       = 0.15f;
+    constexpr float kDefMonoHalationRadius = 4.0f;
+    constexpr float kDefMonoScanline       = 0.0f;
+    constexpr float kDefMonoContrast       = 1.0f;
+    constexpr float kDefMonoBrightness     = 0.0f;
+    constexpr int   kDefMonoTint           = 0;
+    // Color monitor
+    constexpr int   kDefColorEnable         = 1;
+    constexpr float kDefColorBlurH          = 0.25f;
+    constexpr float kDefColorBlurV          = 0.10f;
+    constexpr float kDefColorConverge       = 0.05f;
+    constexpr float kDefColorHalation       = 0.06f;
+    constexpr float kDefColorHalationRadius = 4.0f;
+    constexpr float kDefColorScanline       = 0.10f;
+    constexpr float kDefColorContrast       = 1.15f;
+    constexpr float kDefColorBrightness     = 0.0f;
+    constexpr float kDefColorSaturation     = 1.0f;
+    constexpr int   kDefColorMaskType       = 1;
+    constexpr float kDefColorMaskStrength   = 0.10f;
+    constexpr float kDefColorMaskScale      = 2.0f;
+}
+
+// Put one group of picture settings back to the built-in defaults above.
+// These are the values a fresh install starts with, not whatever aae.ini
+// currently holds. The caller saves and applies them.
+void config_reset_picture_defaults(int group)
+{
+    switch (group)
+    {
+    case CONFIG_PICTURE_VECTOR:
+        config.m_line          = kDefMLine;
+        config.linewidth       = config.m_line * 0.1f;
+        config.vecglow         = kDefVecGlow;
+        config.vectrail        = kDefVecTrail;
+        config.glow_filter     = kDefGlowFilter;
+        config.glow2_gain      = kDefGlow2Gain;
+        config.glow2_spread    = kDefGlow2Spread;
+        config.glow2_tail      = kDefGlow2Tail;
+        config.glow2_core      = kDefGlow2Core;
+        config.gain            = kDefGain;
+        config.line_smoothing  = kDefLineSmoothing;
+        config.corner_strength = kDefCornerStrength;
+        config.shots_textured  = kDefShotsTextured;
+        break;
+
+    case CONFIG_PICTURE_MONO:
+        config.mono_enable          = kDefMonoEnable;
+        config.mono_blur_h          = kDefMonoBlurH;
+        config.mono_blur_v          = kDefMonoBlurV;
+        config.mono_halation        = kDefMonoHalation;
+        config.mono_halation_radius = kDefMonoHalationRadius;
+        config.mono_scanline        = kDefMonoScanline;
+        config.mono_contrast        = kDefMonoContrast;
+        config.mono_brightness      = kDefMonoBrightness;
+        config.mono_tint            = kDefMonoTint;
+        break;
+
+    case CONFIG_PICTURE_COLOR:
+        // Color vector games start with the shader off (see setup_config).
+        config.color_enable =
+            (Machine && Machine->gamedrv &&
+             is_color_vector_attr(Machine->gamedrv->video_attributes) &&
+             !emulator_is_gui_active()) ? 0 : kDefColorEnable;
+        // A string literal, as the menu's own SCREEN EFFECT row assigns.
+        config.raster_effect         = (char*)kDefRasterEffect;
+        config.color_blur_h          = kDefColorBlurH;
+        config.color_blur_v          = kDefColorBlurV;
+        config.color_converge        = kDefColorConverge;
+        config.color_halation        = kDefColorHalation;
+        config.color_halation_radius = kDefColorHalationRadius;
+        config.color_scanline        = kDefColorScanline;
+        config.color_contrast        = kDefColorContrast;
+        config.color_brightness      = kDefColorBrightness;
+        config.color_saturation      = kDefColorSaturation;
+        config.color_mask_type       = kDefColorMaskType;
+        config.color_mask_strength   = kDefColorMaskStrength;
+        config.color_mask_scale      = kDefColorMaskScale;
+        break;
+
+    default:
+        break;
+    }
+}
+
+// ----------------------------------------------------------------------
+// Stick shaping settings (aae.ini [input]). Percent ints in `config`; the
+// backends get floats through joystick_set_shape_settings().
+// ----------------------------------------------------------------------
+namespace {
+    constexpr int kDefStickDzPad = 10, kDefStickSatPad = 100, kDefStickThrPad = 25;
+    constexpr int kDefStickDzArc = 0,  kDefStickSatArc = 100, kDefStickThrArc = 50;
+    constexpr int kDefStickDzAna = 0,  kDefStickSatAna = 100, kDefStickThrAna = 50;
+    constexpr int kDefStickHyst = 0, kDefTriggerThr = 12;
+
+    int clamp_pct(int v) { return v < 0 ? 0 : (v > 100 ? 100 : v); }
+}
+
+JoyShapeSettings config_shape_settings()
+{
+    const JoyShapeSettings def = joy_shape_default_settings();
+    JoyShapeSettings s = def;
+    stickshape::Params pad;
+    pad.deadzone   = clamp_pct(config.stick_deadzone_pad) / 100.0f;
+    pad.saturation = clamp_pct(config.stick_saturation_pad) / 100.0f;
+    pad.threshold  = clamp_pct(config.stick_threshold_pad) / 100.0f;
+    pad.hysteresis = clamp_pct(config.stick_hysteresis_pad) / 100.0f;
+    pad.radial     = true;    // gamepad 2-axis sticks: round dead zone
+    s.pad = stickshape::Sanitize(pad, def.pad);
+
+    stickshape::Params arc;
+    arc.deadzone   = clamp_pct(config.stick_deadzone_arcade) / 100.0f;
+    arc.saturation = clamp_pct(config.stick_saturation_arcade) / 100.0f;
+    arc.threshold  = clamp_pct(config.stick_threshold_arcade) / 100.0f;
+    arc.hysteresis = clamp_pct(config.stick_hysteresis_arcade) / 100.0f;
+    arc.radial     = false;
+    s.arcade = stickshape::Sanitize(arc, def.arcade);
+
+    stickshape::Params ana;
+    ana.deadzone   = clamp_pct(config.stick_deadzone_analog) / 100.0f;
+    ana.saturation = clamp_pct(config.stick_saturation_analog) / 100.0f;
+    ana.threshold  = clamp_pct(config.stick_threshold_analog) / 100.0f;
+    ana.hysteresis = clamp_pct(config.stick_hysteresis_analog) / 100.0f;
+    ana.radial     = false;
+    s.analog = stickshape::Sanitize(ana, def.analog);
+
+    float trig = clamp_pct(config.trigger_threshold_pad) / 100.0f;
+    if (!(trig > 0.0f)) trig = def.trigger_threshold;
+    s.trigger_threshold = trig;
+    return s;
+}
+
+void config_push_stick_settings()
+{
+    joystick_set_shape_settings(config_shape_settings());
+    input_settings_resolve_all();   // class defaults changed; no-op until input_settings_init()
+}
+
+// Logs the stick settings only when they differ from the last logged set.
+void config_log_stick_settings()
+{
+    static int last[13];
+    static bool have_last = false;
+
+    const int cur[13] = { config.stick_deadzone_pad, config.stick_saturation_pad,
+                          config.stick_threshold_pad, config.stick_deadzone_arcade,
+                          config.stick_saturation_arcade, config.stick_threshold_arcade,
+                          config.stick_deadzone_analog, config.stick_saturation_analog,
+                          config.stick_threshold_analog,
+                          config.stick_hysteresis_pad, config.stick_hysteresis_arcade,
+                          config.stick_hysteresis_analog, config.trigger_threshold_pad };
+    if (!have_last || memcmp(last, cur, sizeof(last)) != 0) {
+        memcpy(last, cur, sizeof(last));
+        have_last = true;
+        LOG_INFO("Stick settings: gamepad dz %d%% sat %d%% thr %d%% hyst %d%%; arcade dz %d%% sat %d%% thr %d%% hyst %d%%; analog dz %d%% sat %d%% thr %d%% hyst %d%%; trigger %d%%",
+                 cur[0], cur[1], cur[2], cur[9], cur[3], cur[4], cur[5], cur[10], cur[6], cur[7], cur[8], cur[11], cur[12]);
+    }
+}
+
+void config_reset_stick_defaults()
+{
+    config.stick_deadzone_pad = kDefStickDzPad;
+    config.stick_saturation_pad = kDefStickSatPad;
+    config.stick_threshold_pad = kDefStickThrPad;
+    config.stick_deadzone_arcade = kDefStickDzArc;
+    config.stick_saturation_arcade = kDefStickSatArc;
+    config.stick_threshold_arcade = kDefStickThrArc;
+    config.stick_deadzone_analog = kDefStickDzAna;
+    config.stick_saturation_analog = kDefStickSatAna;
+    config.stick_threshold_analog = kDefStickThrAna;
+    config.stick_hysteresis = kDefStickHyst;
+    config.trigger_threshold = kDefTriggerThr;
+    config.stick_hysteresis_pad = config.stick_hysteresis_arcade = config.stick_hysteresis_analog = kDefStickHyst;
+    config.trigger_threshold_pad = kDefTriggerThr;
+}
 
 void setup_config() {
     std::string temppath;
@@ -134,6 +350,46 @@ void setup_config() {
                   s ? s : "");
     }
 
+    // Stick shaping (percents), then push to the joystick backends.
+    config.stick_deadzone_pad       = clamp_pct(get_config_int("input", "stick_deadzone_pad", kDefStickDzPad));
+    config.stick_saturation_pad     = clamp_pct(get_config_int("input", "stick_saturation_pad", kDefStickSatPad));
+    config.stick_threshold_pad      = clamp_pct(get_config_int("input", "stick_threshold_pad", kDefStickThrPad));
+    config.stick_deadzone_arcade    = clamp_pct(get_config_int("input", "stick_deadzone_arcade", kDefStickDzArc));
+    config.stick_saturation_arcade  = clamp_pct(get_config_int("input", "stick_saturation_arcade", kDefStickSatArc));
+    config.stick_threshold_arcade   = clamp_pct(get_config_int("input", "stick_threshold_arcade", kDefStickThrArc));
+    config.stick_deadzone_analog    = clamp_pct(get_config_int("input", "stick_deadzone_analog", kDefStickDzAna));
+    config.stick_saturation_analog  = clamp_pct(get_config_int("input", "stick_saturation_analog", kDefStickSatAna));
+    config.stick_threshold_analog   = clamp_pct(get_config_int("input", "stick_threshold_analog", kDefStickThrAna));
+    config.stick_hysteresis         = clamp_pct(get_config_int("input", "stick_hysteresis", kDefStickHyst));
+    config.trigger_threshold        = clamp_pct(get_config_int("input", "trigger_threshold", kDefTriggerThr));
+    // Per class hysteresis and the gamepad trigger threshold: absent keys take the two older global values.
+    config.stick_hysteresis_pad     = clamp_pct(get_config_int("input", "stick_hysteresis_pad", config.stick_hysteresis));
+    config.stick_hysteresis_arcade  = clamp_pct(get_config_int("input", "stick_hysteresis_arcade", config.stick_hysteresis));
+    config.stick_hysteresis_analog  = clamp_pct(get_config_int("input", "stick_hysteresis_analog", config.stick_hysteresis));
+    config.trigger_threshold_pad    = clamp_pct(get_config_int("input", "trigger_threshold_pad", config.trigger_threshold));
+    config.stick_hysteresis         = config.stick_hysteresis_pad;     // the old keys follow the gamepad values
+    config.trigger_threshold        = config.trigger_threshold_pad;
+    config.input_advanced          = get_config_int("input", "input_advanced", 0) ? 1 : 0;
+    config.stick_4way_gate          = get_config_int("input", "stick_4way_gate", 1) ? 1 : 0;
+    // Linux only (a no-op elsewhere): the kernel's fuzz on gamepad analog axes.
+    // "clear" (default) or "keep"; anything else means clear.
+    {
+        const char* fz = get_config_string("input", "linux_axis_fuzz", "clear");
+        joystick_set_axis_fuzz_clear((fz && aae_stricmp(fz, "keep") == 0) ? 0 : 1);
+    }
+    config_push_stick_settings();
+    config_log_stick_settings();
+    input_settings_init();   // first call loads input_devices.ini and resolves; later calls do nothing
+    input_settings_mouse_refresh();   // the mouse_player*_path keys above were just re-read
+
+    // Cabinet controls: Start 1 as a shift key for menu / pause / back.
+    {
+        const char* s = get_config_string("input", "cabinet_controls", "auto");
+        config.cabinet_controls = cabinet_controls_from_string(s);
+        if (config.cabinet_controls == CAB_CONTROLS_APAC)
+            LOG_INFO("cabinet_controls=apac is not implemented yet; treated as off");
+    }
+
     // Per-player keyboard assignment: everyone defaults to the merged system
     // keyboard (the classic several-players-one-keyboard model).
     for (int p = 0; p < 4; p++)
@@ -151,7 +407,7 @@ void setup_config() {
     config.vid_rotate = get_config_int("main", "vid_rotate", 1);
     config.anisfilter = get_config_int("main", "anisfilter", 0);
     config.translucent = get_config_int("main", "translucent", 0);
-    config.m_line = get_config_int("main", "m_line", 20);
+    config.m_line = get_config_int("main", "m_line", kDefMLine);
     config.m_point = get_config_int("main", "m_point", 16);
     config.linewidth = get_config_float("main", "linewidth", 2.0f);
     config.pointsize = get_config_float("main", "pointsize", 1.6f);
@@ -161,12 +417,34 @@ void setup_config() {
     config.overlay = get_config_int("main", "overlay", 0);
     config.explode_point_size = get_config_int("main", "explode_point_size", 12);
     config.fire_point_size = get_config_int("main", "fire_point_size", 12);
-    config.vecglow = get_config_int("main", "vectorglow", 5);
-    config.vectrail = get_config_int("main", "vectortrail", 1);
+    config.vecglow = get_config_int("main", "vectorglow", kDefVecGlow);
+    config.vectrail = get_config_int("main", "vectortrail", kDefVecTrail);
     config.starwars_fuzz = get_config_int("main", "starwars_fuzz", 1);
     config.starwars_yoke_cal = get_config_int("main", "starwars_yoke_cal", 1);
     config.gui_vector_only = get_config_int("main", "gui_vector_only", 0);
-    config.glow_filter  = get_config_int("main", "glow_filter", 0);
+    {
+        // Frontend style: "classic" (the original centred list) or "wheel".
+        // Values match fe::Style in gui/frontend_core.h; unknown text means
+        // classic.
+        const char* s = get_config_string("main", "gui_style", "classic");
+        config.gui_style = (s && aae_stricmp(s, "wheel") == 0) ? 1
+                         : (s && aae_stricmp(s, "deck") == 0)  ? 2 : 0;
+    }
+    {
+        // Which games the frontend lists (fe::GameSet in gui/frontend_core.h):
+        // none | vector | vector_bw. An ini from before this setting existed
+        // has only gui_vector_only, which is honoured when gui_filter is
+        // absent.
+        const char* s = get_config_string("main", "gui_filter", "");
+        if (s && s[0])
+            config.gui_filter = (aae_stricmp(s, "vector") == 0) ? 1
+                              : (aae_stricmp(s, "vector_bw") == 0) ? 2 : 0;
+        else
+            config.gui_filter = config.gui_vector_only ? 1 : 0;
+        // Leave clone sets out of the frontend's list (1 = hide).
+        config.gui_hide_clones = get_config_int("main", "gui_hide_clones", 0) ? 1 : 0;
+    }
+    config.glow_filter  = get_config_int("main", "glow_filter", kDefGlowFilter);
     // Pyramid glow (glow_filter=1) defaults. On the Pi 5 (Mesa v3d - the
     // project's only aarch64 target) the same values render visibly hotter
     // than on desktop AMD/NVIDIA drivers, so every default is HALVED there to
@@ -174,17 +452,11 @@ void setup_config() {
     // and the per-game re-read below falls back to these loaded globals, so
     // it inherits the platform default automatically. WSL is x86_64 and
     // renders through the desktop GPU (d3d12), so it keeps desktop values.
-#if defined(__linux__) && defined(__aarch64__)
-    config.glow2_gain   = get_config_float("main", "glow2_gain",   5.0f);
-    config.glow2_spread = get_config_float("main", "glow2_spread", 0.5f);
-    config.glow2_tail   = get_config_float("main", "glow2_tail",   0.3f);
-    config.glow2_core   = get_config_float("main", "glow2_core",   0.5f);
-#else
-    config.glow2_gain   = get_config_float("main", "glow2_gain",   10.0f);
-    config.glow2_spread = get_config_float("main", "glow2_spread", 1.0f);
-    config.glow2_tail   = get_config_float("main", "glow2_tail",   0.6f);
-    config.glow2_core   = get_config_float("main", "glow2_core",   1.0f);
-#endif
+    // (The halved Pi 5 values are in the kDefGlow2* constants at the top.)
+    config.glow2_gain   = get_config_float("main", "glow2_gain",   kDefGlow2Gain);
+    config.glow2_spread = get_config_float("main", "glow2_spread", kDefGlow2Spread);
+    config.glow2_tail   = get_config_float("main", "glow2_tail",   kDefGlow2Tail);
+    config.glow2_core   = get_config_float("main", "glow2_core",   kDefGlow2Core);
     {
         // HDR10 mode string: "off" / "on" / "auto"; a missing key or anything
         // else is the factory default (hdr::kDefaultMode, off).
@@ -198,12 +470,12 @@ void setup_config() {
     config.hdr_beam_peak   = get_config_float("main", "hdr_beam_peak",   hdr::kDefaultBeamPeak);
     config.hdr_beam_curve  = get_config_float("main", "hdr_beam_curve",  hdr::kDefaultBeamCurve);
     config.hdr_shot_boost  = get_config_float("main", "hdr_shot_boost",  hdr::kDefaultShotBoost);
-    config.gain = get_config_int("main", "gain", 1);
-    config.line_smoothing  = get_config_float("main", "line_smoothing",  1.0f);
-    config.corner_strength = get_config_float("main", "corner_strength", 0.85f);
+    config.gain = get_config_int("main", "gain", kDefGain);
+    config.line_smoothing  = get_config_float("main", "line_smoothing",  kDefLineSmoothing);
+    config.corner_strength = get_config_float("main", "corner_strength", kDefCornerStrength);
     // Textured shots are the default look for the asteroid family (the only
     // games this flag affects - see emu_vector_draw.cpp add_tex).
-    config.shots_textured  = get_config_int  ("main", "shots_textured",  1);
+    config.shots_textured  = get_config_int  ("main", "shots_textured",  kDefShotsTextured);
     config.debug = get_config_int("main", "debug", 0);
     {
         // Value is expected lowercase in the ini, matching house style.
@@ -225,6 +497,12 @@ void setup_config() {
         config.dvg_engine = (d && strcmp(d, "vecsim") == 0) ? DVG_ENGINE_VECSIM : DVG_ENGINE_MAME;
         config.dvg_engine_pending = config.dvg_engine;
         LOG_INFO("Config: dvg_engine=%s", (config.dvg_engine == DVG_ENGINE_VECSIM) ? "vecsim" : "mame");
+
+        // DISPLAY SYNC for the 246.09375 Hz boards: "lock60" (whole machine
+        // underclocked 2.5%, default) or "board". See machine_clock.h.
+        const char* ds = get_config_string("main", "display_sync", "lock60");
+        config.display_sync = (ds && strcmp(ds, "board") == 0) ? DISPLAY_SYNC_BOARD : DISPLAY_SYNC_LOCK60;
+        config.display_sync_pending = config.display_sync;
     }
     config.vk_validation = get_config_int("main", "vk_validation", 0);
     // Beam supersampling for the Vulkan vector chain: 1 = 1024x1024 beam
@@ -281,6 +559,12 @@ void setup_config() {
     config.screenh = get_config_int("main", "screenh", 0);
     config.exrompath = get_config_string("main", "mame_rom_path", "roms");
     config.exartpath = get_config_string("main", "mame_artwork_path", "artwork");
+    // Frontend previews (gui/frontend_video.h): video clips and still
+    // snapshots, one file per driver name. Empty = none.
+    config.video_path = get_config_string("main", "video_path", "");
+    config.snap_path  = get_config_string("main", "snap_path", "");
+    // MAME history.xml for year / maker / description (gui/frontend_history.h).
+    config.history_path = get_config_string("main", "history_path", "");
     config.hack = get_config_int("main", "hack", 0);
     // Raster CRT treatment default is PER-PLATFORM. Desktop: NONE, so color
     // raster games get the color monitor shader (color_enable=1). Pi 5 (the
@@ -288,11 +572,8 @@ void setup_config() {
     // selected overlay stands the color shader down (VkColorMonitorActive /
     // color_monitor_active), trading the multi-tap CRT passes for one cheap
     // textured quad on the v3d GPU. Default only; an ini-set value wins.
-#if defined(__linux__) && defined(__aarch64__)
-    config.raster_effect = get_config_string("main", "raster_effect", "scanlines.png");
-#else
-    config.raster_effect = get_config_string("main", "raster_effect", "NONE");
-#endif
+    // (The per-platform value is kDefRasterEffect at the top.)
+    config.raster_effect = get_config_string("main", "raster_effect", kDefRasterEffect);
     config.game_aspect = get_config_string("main", "game_aspect", "AUTO");
     config.flip_gui_controls = get_config_int("main", "flip_gui_controls", 0);
     // Monitor selection (1-based: 1 = primary).
@@ -320,38 +601,35 @@ void setup_config() {
     //
     // Default only - an ini-set value wins either way, so MONO EFFECT in the
     // MONO MONITOR SETUP menu turns it back on and the choice persists.
-#if defined(__linux__) && defined(__aarch64__)
-    config.mono_enable          = get_config_int  ("monitormono", "mono_enable",          0);
-#else
-    config.mono_enable          = get_config_int  ("monitormono", "mono_enable",          1);
-#endif
-    config.mono_blur_h          = get_config_float("monitormono", "mono_blur_h",          0.8f);
-    config.mono_blur_v          = get_config_float("monitormono", "mono_blur_v",          0.35f);
-    config.mono_halation        = get_config_float("monitormono", "mono_halation",        0.15f);
-    config.mono_halation_radius = get_config_float("monitormono", "mono_halation_radius", 4.0f);
-    config.mono_scanline        = get_config_float("monitormono", "mono_scanline",        0.0f);
-    config.mono_contrast        = get_config_float("monitormono", "mono_contrast",        1.0f);
-    config.mono_brightness      = get_config_float("monitormono", "mono_brightness",      0.0f);
-    config.mono_tint            = get_config_int  ("monitormono", "mono_tint",            0);
+    // (The per-platform value is kDefMonoEnable at the top.)
+    config.mono_enable          = get_config_int  ("monitormono", "mono_enable",          kDefMonoEnable);
+    config.mono_blur_h          = get_config_float("monitormono", "mono_blur_h",          kDefMonoBlurH);
+    config.mono_blur_v          = get_config_float("monitormono", "mono_blur_v",          kDefMonoBlurV);
+    config.mono_halation        = get_config_float("monitormono", "mono_halation",        kDefMonoHalation);
+    config.mono_halation_radius = get_config_float("monitormono", "mono_halation_radius", kDefMonoHalationRadius);
+    config.mono_scanline        = get_config_float("monitormono", "mono_scanline",        kDefMonoScanline);
+    config.mono_contrast        = get_config_float("monitormono", "mono_contrast",        kDefMonoContrast);
+    config.mono_brightness      = get_config_float("monitormono", "mono_brightness",      kDefMonoBrightness);
+    config.mono_tint            = get_config_int  ("monitormono", "mono_tint",            kDefMonoTint);
 
     // Color monitor CRT effect (color raster games). Defaults model a real
     // 80s arcade cab at play distance: operators ran brightness high enough
     // that the beam spot bloomed over the scanline gaps, and the shadow mask
     // was invisible except nose-to-glass. So: soft bright spot with a touch
     // of overdrive, barely-there scanlines and mask, subtle convergence.
-    config.color_enable          = get_config_int  ("monitorcolor", "color_enable",          1);
-    config.color_blur_h          = get_config_float("monitorcolor", "color_blur_h",          0.25f);
-    config.color_blur_v          = get_config_float("monitorcolor", "color_blur_v",          0.10f);
-    config.color_converge        = get_config_float("monitorcolor", "color_converge",        0.05f);
-    config.color_halation        = get_config_float("monitorcolor", "color_halation",        0.06f);
-    config.color_halation_radius = get_config_float("monitorcolor", "color_halation_radius", 4.0f);
-    config.color_scanline        = get_config_float("monitorcolor", "color_scanline",        0.10f);
-    config.color_contrast        = get_config_float("monitorcolor", "color_contrast",        1.15f);
-    config.color_brightness      = get_config_float("monitorcolor", "color_brightness",      0.0f);
-    config.color_saturation      = get_config_float("monitorcolor", "color_saturation",      1.0f);
-    config.color_mask_type       = get_config_int  ("monitorcolor", "color_mask_type",       1);
-    config.color_mask_strength   = get_config_float("monitorcolor", "color_mask_strength",   0.10f);
-    config.color_mask_scale      = get_config_float("monitorcolor", "color_mask_scale",      2.0f);
+    config.color_enable          = get_config_int  ("monitorcolor", "color_enable",          kDefColorEnable);
+    config.color_blur_h          = get_config_float("monitorcolor", "color_blur_h",          kDefColorBlurH);
+    config.color_blur_v          = get_config_float("monitorcolor", "color_blur_v",          kDefColorBlurV);
+    config.color_converge        = get_config_float("monitorcolor", "color_converge",        kDefColorConverge);
+    config.color_halation        = get_config_float("monitorcolor", "color_halation",        kDefColorHalation);
+    config.color_halation_radius = get_config_float("monitorcolor", "color_halation_radius", kDefColorHalationRadius);
+    config.color_scanline        = get_config_float("monitorcolor", "color_scanline",        kDefColorScanline);
+    config.color_contrast        = get_config_float("monitorcolor", "color_contrast",        kDefColorContrast);
+    config.color_brightness      = get_config_float("monitorcolor", "color_brightness",      kDefColorBrightness);
+    config.color_saturation      = get_config_float("monitorcolor", "color_saturation",      kDefColorSaturation);
+    config.color_mask_type       = get_config_int  ("monitorcolor", "color_mask_type",       kDefColorMaskType);
+    config.color_mask_strength   = get_config_float("monitorcolor", "color_mask_strength",   kDefColorMaskStrength);
+    config.color_mask_scale      = get_config_float("monitorcolor", "color_mask_scale",      kDefColorMaskScale);
 
     // Color VECTOR games share the [monitorcolor] knobs with the color raster
     // games, but the shader starts OFF for them: only an explicit color_enable
@@ -393,11 +671,13 @@ void setup_config() {
         config.glow2_tail   = get_config_float("main", "glow2_tail",   config.glow2_tail);
         config.glow2_core   = get_config_float("main", "glow2_core",   config.glow2_core);
         {
-            const char* h = get_config_string("main", "hdr",
-                (config.hdr == hdr::kModeOff) ? "off" : (config.hdr == hdr::kModeOn) ? "on" : "auto");
-            config.hdr = (h && strcmp(h, "off") == 0) ? hdr::kModeOff
-                       : (h && strcmp(h, "on") == 0)  ? hdr::kModeOn
-                                                      : hdr::kModeAuto;
+            // A missing key or an unrecognised value keeps the global setting
+            // (same rule as the global load above: only off/on/auto count).
+            const char* h = get_config_string("main", "hdr", "");
+            config.hdr = (h && strcmp(h, "off") == 0)  ? hdr::kModeOff
+                       : (h && strcmp(h, "on") == 0)   ? hdr::kModeOn
+                       : (h && strcmp(h, "auto") == 0) ? hdr::kModeAuto
+                                                       : config.hdr;
         }
         config.hdr_paper_white = get_config_float("main", "hdr_paper_white", config.hdr_paper_white);
         config.hdr_beam_peak   = get_config_float("main", "hdr_beam_peak",   config.hdr_beam_peak);
@@ -427,6 +707,14 @@ void setup_config() {
                 (config.dvg_engine == DVG_ENGINE_VECSIM) ? "vecsim" : "mame");
             config.dvg_engine = (d && strcmp(d, "vecsim") == 0) ? DVG_ENGINE_VECSIM : DVG_ENGINE_MAME;
             config.dvg_engine_pending = config.dvg_engine; // VIDEO SETUP edits this
+        }
+
+        // Per-game DISPLAY SYNC override (246.09375 Hz boards; see machine_clock.h)
+        {
+            const char* ds = get_config_string("main", "display_sync",
+                (config.display_sync == DISPLAY_SYNC_BOARD) ? "board" : "lock60");
+            config.display_sync = (ds && strcmp(ds, "board") == 0) ? DISPLAY_SYNC_BOARD : DISPLAY_SYNC_LOCK60;
+            config.display_sync_pending = config.display_sync; // VIDEO SETUP edits this
         }
 
         // somegame.ini available - sound override options
@@ -729,6 +1017,27 @@ void my_set_config_float(const char* section, const char* key, float val, int pa
 
 void my_set_config_string(const char* section, const char* key, const char* val, int path) {
     my_set_config_value(section, key, std::string(val), path);
+}
+
+// aae.ini [input] cabinet_controls. Unknown or empty text means AUTO.
+int cabinet_controls_from_string(const char* s)
+{
+    if (s) {
+        if (aae_stricmp(s, "software") == 0) return CAB_CONTROLS_SOFTWARE;
+        if (aae_stricmp(s, "apac") == 0)     return CAB_CONTROLS_APAC;
+        if (aae_stricmp(s, "off") == 0)      return CAB_CONTROLS_OFF;
+    }
+    return CAB_CONTROLS_AUTO;
+}
+
+const char* cabinet_controls_to_string(int v)
+{
+    switch (v) {
+    case CAB_CONTROLS_SOFTWARE: return "software";
+    case CAB_CONTROLS_APAC:     return "apac";
+    case CAB_CONTROLS_OFF:      return "off";
+    default:                    return "auto";
+    }
 }
 
 // Parse a "W:H" aspect string ("4:3", "16:9"...). Returns w/h, or 0 for

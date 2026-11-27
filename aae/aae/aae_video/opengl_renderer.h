@@ -60,6 +60,17 @@ struct GuiPointVertex {
 void gui_points_init(int maxPoints);
 void gui_points_draw(const GuiPointVertex* pts, int count, float pointSize);
 void gui_points_shutdown();
+
+#include <cstdint>
+// Backend-neutral "draw this picture in this rectangle", for the frontend's
+// preview clips. rgba is imgW * imgH texels, top row first, R in the low
+// byte (MAKE_RGBA). The rectangle is in the 1024x768 UI space, given by its
+// CENTRE like VectorFont::DrawQuad. Call it at the overlay stage (from
+// video_loop, where the menu is drawn): the picture then goes over the
+// finished frame and gets none of the vector glow or persistence.
+void gui_image_draw(float centerX, float centerY, float width, float height,
+                    const uint32_t* rgba, int imgW, int imgH);
+
 // Clear the window to black and present it. Used before a long game load so
 // the previous frame does not sit frozen on screen throughout.
 void present_blank_frame();
@@ -86,6 +97,8 @@ void glchain_on_window_resize(int newW, int newH);
 void glchain_gui_points_init(int maxPoints);
 void glchain_gui_points_draw(const GuiPointVertex* pts, int count, float pointSize);
 void glchain_gui_points_shutdown();
+void glchain_gui_draw_image(float centerX, float centerY, float width, float height,
+                            const uint32_t* rgba, int imgW, int imgH);
 void glchain_present_blank_frame();
 void glchain_vector_hard_clear_fbo1();
 void glchain_init_raster_overlay();

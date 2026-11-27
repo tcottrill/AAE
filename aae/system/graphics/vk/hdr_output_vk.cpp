@@ -22,7 +22,8 @@ const char* const kFragSpv = "shaders/vk/hdr_output_vk.frag.spv";
 struct EncodePush
 {
     float paperWhite;
-    float maxNits;
+    float peakNits;
+    float ceilNits;
 };
 
 bool ReadFileBytes(const char* path, std::vector<uint8_t>& out)
@@ -372,7 +373,7 @@ bool HdrOutputVK::Resize(VkContext& ctx, uint32_t w, uint32_t h)
 // RecordEncode
 // -----------------------------------------------------------------------------
 void HdrOutputVK::RecordEncode(VkContext& ctx, VkCommandBuffer cmd, uint32_t imageIndex,
-                               float paperWhite, float maxNits)
+                               float paperWhite, float peakNits, float ceilNits)
 {
     if (!pipeline_ || imageIndex >= ctx.swapchainViews.size())
     {
@@ -412,7 +413,7 @@ void HdrOutputVK::RecordEncode(VkContext& ctx, VkCommandBuffer cmd, uint32_t ima
     ctx.vkCmdBindDescriptorSets_(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout_,
                                  0, 1, &descSet_, 0, nullptr);
 
-    EncodePush pc{ paperWhite, maxNits };
+    EncodePush pc{ paperWhite, peakNits, ceilNits };
     ctx.vkCmdPushConstants_(cmd, pipeLayout_, VK_SHADER_STAGE_FRAGMENT_BIT,
                             0, (uint32_t)sizeof(pc), &pc);
 

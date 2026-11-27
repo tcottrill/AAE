@@ -11,14 +11,21 @@
 // SOME CODE BELOW IS FROM MAME and COPYRIGHT the MAME TEAM.
 //============================================================================
 
+#include <cstring>
+
 #include "os_input.h"
 #include "osdepend.h"
 #include "inptport.h"     // input_type_key(), IPT_UI_* enum values
 #include "joystick.h"
+#include "joy_shape_pass.h"   // joystick_get_device_shape (4-way gate eligibility)
 #include "sys_input.h"
 #include "os_basic.h"
 #include "sys_log.h"
 #include "config.h"       // config.mouse_player[] for osd_trak_read
+#include "joy_codes.h"    // binding-code arithmetic, hat-aware direction reader
+#include "analog_map.h"   // AnalogSource (osd_analog_source_read)
+#include "cab_shift.h"    // Start 1 as shift (cabinet controls)
+#include "input_settings.h"   // input_settings_frame_check
 
 //----------------------------------------------------------------------------
 // Build-time boundary test (the Phase 1 idiom, extended here in Phase 3b).
@@ -403,30 +410,23 @@ const char* osd_key_name(int keycode)
 /* return the name of a joystick button */
 const char* osd_joy_name(int joycode)
 {
-	static const char* joynames[] = {
-		"Left", "Right", "Up", "Down", "Button 1",
-		"Button 2", "Button 3", "Button 4", "Button 5", "Button 6",
-		"Button 7", "Button 8", "Button 9", "Button 10", "Any Button",
-		"J2 Left", "J2 Right", "J2 Up", "J2 Down", "J2 Button 1",
-		"J2 Button 2", "J2 Button 3", "J2 Button 4", "J2 Button 5", "J2 Button 6",
-		"J2 Button 7", "J2 Button 8", "J2 Button 9", "J2 Button 10", "J2 Any Button",
-		"J3 Left", "J3 Right", "J3 Up", "J3 Down", "J3 Button 1",
-		"J3 Button 2", "J3 Button 3", "J3 Button 4", "J3 Button 5", "J3 Button 6",
-		"J3 Button 7", "J3 Button 8", "J3 Button 9", "J3 Button 10", "J3 Any Button",
-		"J4 Left", "J4 Right", "J4 Up", "J4 Down", "J4 Button 1",
-		"J4 Button 2", "J4 Button 3", "J4 Button 4", "J4 Button 5", "J4 Button 6",
-		"J4 Button 7", "J4 Button 8", "J4 Button 9", "J4 Button 10", "J4 Any Button"
-	};
-
-	if (joycode == 0) return "None";
-	else if (joycode <= OSD_MAX_JOY) return (char*)joynames[joycode - 1];
-	else return "Unknown";
+	/* Names live with the code arithmetic in joy_codes.cpp. One buffer per
+	   call site would be tidier, but every caller copies the result at once
+	   (menu rows build a std::string from it). */
+	static char name[32];
+	return joy_code_name(joycode, name, sizeof(name));
 }
 
 void osd_poll_joysticks(void)
 {
 	if (joystick > JOY_TYPE_NONE)
+	{
 		poll_joystick();
+		/* After the poll, on the main thread, every frame (the menu may be closed):
+		   re-resolves per-device settings when the connected set changed or a
+		   backend rescan cleared a device's slot. Never called from inside the poll. */
+		input_settings_frame_check();
+	}
 }
 
 static int resolve_joy(int n);   /* defined below, near osd_analogjoy_read */
@@ -475,51 +475,21 @@ int osd_joy_pressed_fire_stick(int joycode)
 /* osdepend.h. Return 0 if it is not pressed, nonzero otherwise. */
 int osd_joy_pressed(int joycode)
 {
-	int joy_num;
+	/* Which joystick, and which control on it? Codes 1-60 are the legacy
+	   layout, 61-148 are buttons 11-32 (see joy_codes.h). */
+	JoyCodeInfo ci;
+	if (!joy_code_decode(joycode, &ci))
+		return 0;
 
-	/* which joystick are we polling? */
-	if (joycode < OSD_JOY_LEFT)
-		return 0;
-	else if (joycode < OSD_JOY2_LEFT)
-	{
-		joy_num = 0;
-	}
-	else if (joycode < OSD_JOY3_LEFT)
-	{
-		joy_num = 1;
-		joycode = joycode - OSD_JOY2_LEFT + OSD_JOY_LEFT;
-	}
-	else if (joycode < OSD_JOY4_LEFT)
-	{
-		joy_num = 2;
-		joycode = joycode - OSD_JOY3_LEFT + OSD_JOY_LEFT;
-	}
-	else if (joycode < OSD_MAX_JOY)
-	{
-		joy_num = 3;
-		joycode = joycode - OSD_JOY4_LEFT + OSD_JOY_LEFT;
-	}
-	else
-		return 0;
+	int joy_num = ci.joy;
 
 	if (joy_num == 0)
 	{
 		/* special case for mouse buttons */
-		switch (joycode)
-		{
-		case OSD_JOY_FIRE1:
-			if (mouse_b & 1) return 1;
-			break;
-		case OSD_JOY_FIRE2:
-			if (mouse_b & 2) return 1;
-			break;
-		case OSD_JOY_FIRE3:
-			if (mouse_b & 4) return 1;
-			break;
-		case OSD_JOY_FIRE: /* any mouse button */
-			if (mouse_b) return 1;
-			break;
-		}
+		if (ci.kind == JOYCODE_BUTTON && ci.index < 3 && (mouse_b & (1 << ci.index)))
+			return 1;
+		if (ci.kind == JOYCODE_ANY && mouse_b) /* any mouse button */
+			return 1;
 	}
 
 	/* route through the INPUT DEVICES per-player assignment */
@@ -538,10 +508,10 @@ int osd_joy_pressed(int joycode)
 	 * uses: with Player 1 assigned to slot 1 in INPUT DEVICES and Player 2
 	 * left on AUTO, JOY2 is also slot 1, and reading its LEFT stick made one
 	 * stick both move and fire. */
-	if (requested == 1 && joycode >= OSD_JOY_LEFT && joycode <= OSD_JOY_DOWN &&
+	if (requested == 1 && ci.kind == JOYCODE_DIR &&
 		(joy_num < 0 || joy_num + 1 > num_joysticks || joy_num == resolve_joy(0)))
 	{
-		return p1_right_stick_pressed(joycode);
+		return p1_right_stick_pressed(ci.index);
 	}
 
 	if (joy_num < 0)
@@ -551,60 +521,102 @@ int osd_joy_pressed(int joycode)
 	if (joy_num + 1 > num_joysticks)
 		return 0;
 
-	switch (joycode)
+	switch (ci.kind)
 	{
-	case OSD_JOY_LEFT:
-		return joy[joy_num].stick[0].axis[0].d1;
-		break;
-	case OSD_JOY_RIGHT:
-		return joy[joy_num].stick[0].axis[0].d2;
-		break;
-	case OSD_JOY_UP:
-		return joy[joy_num].stick[0].axis[1].d1;
-		break;
-	case OSD_JOY_DOWN:
-		return joy[joy_num].stick[0].axis[1].d2;
-		break;
-	case OSD_JOY_FIRE1:
-		return joy[joy_num].button[0].b;
-		break;
-	case OSD_JOY_FIRE2:
-		return joy[joy_num].button[1].b;
-		break;
-	case OSD_JOY_FIRE3:
-		return joy[joy_num].button[2].b;
-		break;
-	case OSD_JOY_FIRE4:
-		return joy[joy_num].button[3].b;
-		break;
-	case OSD_JOY_FIRE5:
-		return joy[joy_num].button[4].b;
-		break;
-	case OSD_JOY_FIRE6:
-		return joy[joy_num].button[5].b;
-		break;
-	case OSD_JOY_FIRE7:
-		return joy[joy_num].button[6].b;
-		break;
-	case OSD_JOY_FIRE8:
-		return joy[joy_num].button[7].b;
-		break;
-	case OSD_JOY_FIRE9:
-		return joy[joy_num].button[8].b;
-		break;
-	case OSD_JOY_FIRE10:
-		return joy[joy_num].button[9].b;
-		break;
-	case OSD_JOY_FIRE:
-	{
-		int i;
-		for (i = 0; i < 10; i++)
-			if (joy[joy_num].button[i].b)
+	case JOYCODE_DIR:
+		/* stick 0, plus the hat on devices that are not gamepad-class */
+		return joy_info_dir_pressed(&joy[joy_num], ci.index);
+
+	case JOYCODE_BUTTON:
+		return joy_info_button_pressed(&joy[joy_num], ci.index);
+
+	case JOYCODE_ANY:
+		/* "Any button" stays the first ten, as it always was. A gamepad
+		   reports its D-pad and triggers as buttons 11-16, and counting
+		   those would make moving count as firing. */
+		for (int i = 0; i < 10; i++)
+			if (joy_info_button_pressed(&joy[joy_num], i))
 				return 1;
-	}
-	break;
+		return 0;
+
+	default:
+		break;
 	}
 	return 0;
+}
+
+/* Which device and stick osd_joy_pressed reads for a stick-direction code, for
+   the 4-way gate. Same resolution as osd_joy_pressed: resolve_joy, and the
+   JOY2 direction with no second device reads Player 1's right stick (stick 1
+   of Player 1's device). False when the code is not a stick direction or
+   names no device. */
+static bool gate4_target(int joycode, int* dev, int* stick, int* dir)
+{
+	JoyCodeInfo ci;
+	if (!joy_code_decode(joycode, &ci) || ci.kind != JOYCODE_DIR)
+		return false;
+	if (ci.index < OSD_JOY_LEFT || ci.index > OSD_JOY_DOWN)
+		return false;
+
+	const int requested = ci.joy;
+	const int j = resolve_joy(requested);
+	*dir = ci.index;
+	if (requested == 1 && (j < 0 || j + 1 > num_joysticks || j == resolve_joy(0)))
+	{
+		const int p1 = resolve_joy(0);
+		if (p1 < 0 || p1 >= num_joysticks || joy[p1].num_sticks < 2)
+			return false;
+		*dev = p1; *stick = 1;
+		return true;
+	}
+	if (j < 0 || j + 1 > num_joysticks || j >= MAX_JOYSTICKS)
+		return false;
+	*dev = j; *stick = 0;
+	return true;
+}
+
+/* Like osd_joy_pressed, but for the direction inputs of 4-way games: a
+   gamepad thumbstick or an analog arcade stick reports ONE direction (the
+   axis pushed hardest, sticky near the diagonal; see stickshape::Gate4), like
+   a 4-way stick with a restrictor plate. Everything else (D-pad, hats, buttons,
+   arcade encoders, non-direction codes, the gate switched off) reads exactly
+   as osd_joy_pressed does. The values of Gate4 equal OSD_JOY_LEFT..DOWN. */
+int osd_joy_pressed_4way(int joycode)
+{
+	if (!config.stick_4way_gate)
+		return osd_joy_pressed(joycode);
+
+	int dev, stick, dir;
+	if (!gate4_target(joycode, &dev, &stick, &dir))
+		return osd_joy_pressed(joycode);
+
+	const JOYSTICK_INFO& j = joy[dev];
+	if (stick >= j.num_sticks || stick >= MAX_JOYSTICK_STICKS)
+		return osd_joy_pressed(joycode);
+
+	JoyDeviceShape shape;
+	const bool have_shape = joystick_get_device_shape(dev, &shape);
+	const bool analog_class = have_shape
+		? (shape.cls == JoyClass::Gamepad || shape.cls == JoyClass::AnalogStick)
+		: (j.is_gamepad != 0);
+	if (!analog_class)
+		return osd_joy_pressed(joycode);
+
+	const JOYSTICK_STICK_INFO& st = j.stick[stick];
+	if (!st.has_raw || (st.flags & JOYFLAG_UNSIGNED) || st.num_axis != 2)
+		return osd_joy_pressed(joycode);
+	if (stick == 0 && (j.dpad_x != 0 || j.dpad_y != 0))
+		return osd_joy_pressed(joycode);
+
+	/* A device that is not gamepad-class may also answer a direction with a
+	   digital hat (joy_info_dir_pressed): leave such a device on the plain path. */
+	if (stick == 0 && !j.is_gamepad)
+	{
+		for (int s = 1; s < j.num_sticks && s < MAX_JOYSTICK_STICKS; ++s)
+			if (j.stick[s].num_axis == 2 && (j.stick[s].flags & JOYFLAG_ANALOGUE) == 0)
+				return osd_joy_pressed(joycode);
+	}
+	return st.gate4 == dir ? 1 : 0;
 }
 
 /* Map a player-facing joystick number through the INPUT DEVICES assignment.
@@ -617,12 +629,58 @@ static int resolve_joy(int n)
 	if (n < 0 || n >= 4) return n;
 
 	if (config.joy_player_id[n][0])
-		return joystick_find_by_id(config.joy_player_id[n]);   /* -1 if absent */
+	{
+		const int found = joystick_find_by_id(config.joy_player_id[n]);
+		if (found >= 0)
+			return found;
+
+		/* Linux: older builds saved a pad that has no /dev/input/by-id entry
+		   (Bluetooth pads) by its event number, "EVDEV:_dev_input_event29".
+		   That number changes between boots, so when no pad answers to it the
+		   assignment is treated as AUTO rather than leaving the player with
+		   no controller. Picking the device again in INPUT DEVICES saves the
+		   new, stable id. Any other id that is absent means unplugged. */
+		static const char kLegacy[] = "EVDEV:_dev_input_event";
+		if (strncmp(config.joy_player_id[n], kLegacy, sizeof(kLegacy) - 1) == 0)
+			return n;
+		return -1;
+	}
 
 	int v = config.joy_player[n];
 	if (v == -1) return n;      /* AUTO */
 	if (v < 0)  return -1;      /* NONE */
 	return v;
+}
+
+int osd_joy_resolve(int player)
+{
+	return resolve_joy(player);
+}
+
+/* Shaped value of a stick axis (-1..1) or an analog trigger (0..1) on joy[s.joy_index].
+   *present = 0 (and 0 returned) when the device, stick, axis or trigger does not exist. */
+float osd_analog_source_read(const AnalogSource& s, int* present)
+{
+	if (present) *present = 0;
+	if (s.kind == AnalogSrcKind::None || s.joy_index < 0 || s.joy_index >= num_joysticks || s.joy_index >= MAX_JOYSTICKS)
+		return 0.f;
+
+	const JOYSTICK_INFO& j = joy[s.joy_index];
+	if (s.kind == AnalogSrcKind::Trigger)
+	{
+		if (s.trigger < 0 || s.trigger >= j.num_triggers || s.trigger > 1)
+			return 0.f;
+		if (present) *present = 1;
+		return j.trigger_shaped[s.trigger];
+	}
+
+	if (s.stick < 0 || s.stick >= j.num_sticks || s.stick >= MAX_JOYSTICK_STICKS)
+		return 0.f;
+	const JOYSTICK_STICK_INFO& st = j.stick[s.stick];
+	if (s.axis < 0 || s.axis >= st.num_axis || s.axis >= MAX_JOYSTICK_AXIS)
+		return 0.f;
+	if (present) *present = 1;
+	return st.axis[s.axis].shaped;
 }
 
 /* The joy[] slot that drives the menu and the exit-confirm dialog: Player 1's
@@ -643,6 +701,107 @@ int osd_menu_joy_index(void)
 
 	return 0;
 }
+
+/* Direction on the pad that drives the menu: its stick, or its hat when it is
+   a raw (non-gamepad) device. `dir` is OSD_JOY_LEFT/RIGHT/UP/DOWN. */
+int osd_menu_dir_pressed(int dir)
+{
+	const int m = osd_menu_joy_index();
+	if (m < 0 || m >= MAX_JOYSTICKS)
+		return 0;
+	return joy_info_dir_pressed(&joy[m], dir);
+}
+
+/* ---------------------------------------------------------------------------
+   Joystick bindings for the three UI functions a cabinet needs without a
+   keyboard: Open Menu, Pause and Cancel / Exit. They are ordinary rows in
+   inputport_defaults[] (JOY CONFIG (GLOBAL) binds them); this is the reader.
+
+   osd_ui_joy_poll() runs once per frame and latches a press edge for each.
+   osd_ui_joy_pressed() reports that edge, so each press acts once.
+   --------------------------------------------------------------------------- */
+static const int s_uiJoyTypes[3] = { IPT_UI_CONFIGURE, IPT_UI_PAUSE, IPT_UI_CANCEL };
+static unsigned char s_uiJoyDown[3] = { 0, 0, 0 };
+static unsigned char s_uiJoyEdge[3] = { 0, 0, 0 };
+
+void osd_ui_joy_poll(void)
+{
+	for (int i = 0; i < 3; i++)
+	{
+		const int code = input_type_joy(s_uiJoyTypes[i]);
+		const unsigned char down =
+			(code != 0 && code != IP_JOY_NONE && osd_joy_pressed(code)) ? 1 : 0;
+		s_uiJoyEdge[i] = (down && !s_uiJoyDown[i]) ? 1 : 0;
+		s_uiJoyDown[i] = down;
+	}
+}
+
+int osd_ui_joy_pressed(int ipt_type)
+{
+	for (int i = 0; i < 3; i++)
+		if (s_uiJoyTypes[i] == ipt_type)
+			return s_uiJoyEdge[i];
+	return 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Cabinet controls: Start 1 as a shift key (see cab_shift.h for the rules).
+
+   Which devices get the layer is config.cabinet_controls:
+     AUTO      on when Player 1's device is NOT gamepad-class (an arcade
+               encoder in joystick mode); gamepads keep their chords.
+     SOFTWARE  on whatever the device is, and the gamepad chords are switched
+               off for Player 1's and Player 2's devices so that
+               Start 1 + Start 2 means "back" and never "pause".
+     APAC/OFF  off.
+
+   "Start 1" and "Start 2" are whatever joystick codes the global binding
+   table gives those two inputs, so the pair works when the buttons sit on
+   different devices of a dual encoder.
+   --------------------------------------------------------------------------- */
+static CabShiftState s_cabState = {};
+static CabShiftOut   s_cabOut = {};
+static int           s_cabActive = 0;
+
+void osd_cab_shift_poll(void)
+{
+	const int p1 = resolve_joy(0);
+	const bool p1ok = (p1 >= 0 && p1 < MAX_JOYSTICKS && p1 < num_joysticks &&
+		joystick_is_connected(p1));
+
+	CabShiftIn in = {};
+	switch (config.cabinet_controls)
+	{
+	case CAB_CONTROLS_SOFTWARE: in.active = true; break;
+	case CAB_CONTROLS_AUTO:     in.active = p1ok && !joy[p1].is_gamepad; break;
+	default:                    in.active = false; break;
+	}
+
+	const int s1 = input_type_joy(IPT_START1);
+	const int s2 = input_type_joy(IPT_START2);
+	in.start1 = (s1 != 0 && s1 != IP_JOY_NONE && osd_joy_pressed(s1));
+	in.start2 = (s2 != 0 && s2 != IP_JOY_NONE && osd_joy_pressed(s2));
+	if (p1ok)
+	{
+		in.right = joy_info_dir_pressed(&joy[p1], OSD_JOY_RIGHT) != 0;
+		in.down  = joy_info_dir_pressed(&joy[p1], OSD_JOY_DOWN) != 0;
+	}
+
+	s_cabActive = in.active ? 1 : 0;
+	s_cabOut = cab_shift_step(&s_cabState, in);
+
+	uint32_t exclude = 0;
+	if (config.cabinet_controls == CAB_CONTROLS_SOFTWARE)
+	{
+		const int p2 = resolve_joy(1);
+		if (p1 >= 0 && p1 < MAX_JOYSTICKS) exclude |= (1u << p1);
+		if (p2 >= 0 && p2 < MAX_JOYSTICKS) exclude |= (1u << p2);
+	}
+	joystick_set_combo_exclude(exclude);
+}
+
+const CabShiftOut* osd_cab_shift(void) { return &s_cabOut; }
+int osd_cab_shift_active(void) { return s_cabActive; }
 
 /* return a value in the range -128 .. 128 (yes, 128, not 127) */
 void osd_analogjoy_read(int player, int* analog_x, int* analog_y)
@@ -691,4 +850,9 @@ void osd_trak_read(int player, int* deltax, int* deltay)
 	}
 
 	get_mouse_mickeys_ex(dev, deltax, deltay);
+
+	// Per-device sensitivity: only for an explicit device assignment (the merged mouse and
+	// index-only assignments are untouched). The scale is a cached float; 1.0f returns at once.
+	if (config.mouse_player_path[player][0])
+		input_settings_mouse_apply(player, deltax, deltay);
 }

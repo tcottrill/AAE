@@ -58,6 +58,8 @@ public:
 	const std::string& name()     const { return m_name; }      // EVIOCGNAME
 	const std::string& devNode()  const { return m_devNode; }
 	const std::string& identity() const { return m_identity; }  // ini-safe
+	// EVIOCGUNIQ: a Bluetooth pad's address, a serial number, or empty.
+	const std::string& uniq()     const { return m_uniq; }
 
 	// EVIOCGID. Zero when the ioctl failed. Used to recognise device families
 	// whose kernel driver reports buttons differently - see pad_map_is_sony
@@ -90,6 +92,13 @@ public:
 
 	// EVIOCGABS. False when the axis is not present.
 	bool GetAbsInfo(int axisCode, input_absinfo* out) const;
+	// EVIOCSABS: replaces the axis parameters (the kernel ignores `value`). Changes
+	// the DEVICE for every program until it goes away, so a caller that alters one
+	// must put it back. False when the node is read-only or the kernel refuses;
+	// errno is left set by the failed ioctl (and is EBADF/EACCES-like for read-only).
+	bool SetAbsInfo(int axisCode, const input_absinfo& in) const;
+	// True when the node was opened for writing (EVIOCSABS, rumble and LEDs need it).
+	bool Writable() const { return m_writable; }
 	bool HasAbsAxis(int axisCode) const;
 	bool HasKeyCode(int keyCode)  const;
 
@@ -135,6 +144,7 @@ private:
 	std::string m_name;
 	std::string m_devNode;
 	std::string m_identity;
+	std::string m_uniq;
 	uint16_t    m_vendorId  = 0;
 	uint16_t    m_productId = 0;
 	uint16_t    m_busType   = 0;

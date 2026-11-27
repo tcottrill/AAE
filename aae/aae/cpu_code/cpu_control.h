@@ -112,6 +112,10 @@ enum
 	// on-chip ports/timer at $00-$1F, OCI/TOI interrupts). Internal RAM
 	// $80-$FF is mapped by the driver like the 6802's.
 	CPU_M6803,
+	// HD63701: same cpu_m6800 core in HD6301 mode (6801 superset + XGDX/AIM/
+	// OIM/EIM/TIM/SLP, TRAP on undefined opcodes, HD6301 cycle counts, RAM
+	// control reg $14); used by the Namco System 1 MCU.
+	CPU_HD63701,
 	CPU_COUNT
 };
 

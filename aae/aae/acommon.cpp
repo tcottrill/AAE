@@ -14,6 +14,8 @@
 #include "opengl_renderer.h"
 #include "menu.h"
 #include "controller_help.h"
+#include "aae_emulator.h"   // emulator_is_gui_active
+#include "driver_gui.h"     // frontend_overlay_draw
 #include "iniFile.h"
 #include "os_input.h"
 #include "led_service_handler.h"
@@ -102,6 +104,11 @@ void video_loop(void)
 	// Defensive: no current path reaches guide-visible with menu status 1
 	// (the CONTROLLER HELP entry closes the menu first, and every other open
 	// path is gated on the menu being closed).
+	// The frontend's own overlay (its preview clip). Before the menu, so an
+	// open menu's panel covers it.
+	if (emulator_is_gui_active())
+		frontend_overlay_draw();
+
 	if (get_menu_status() && !controller_help_active())
 	{
 		do_the_menu();

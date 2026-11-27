@@ -14,7 +14,10 @@
 #include "opengl_renderer.h"   // emulator_on_window_resize
 
 
-WindowsOS GetOsVersion()
+// Asks Windows for its real version (RtlGetVersion is not subject to the
+// manifest-based lie GetVersionEx tells) and logs the result once. Every
+// outcome logs a line, including a version this code does not know.
+static WindowsOS DetectOsVersion()
 {
 	typedef LONG NTSTATUS;
 	typedef NTSTATUS(WINAPI* RtlGetVersionPtr)(LPOSVERSIONINFOEXW);
@@ -23,24 +26,38 @@ WindowsOS GetOsVersion()
 	osInfo.dwOSVersionInfoSize = sizeof(osInfo);
 
 	HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-	if (!ntdll) return NotFind;
-
-	auto rtlGetVersion = reinterpret_cast<RtlGetVersionPtr>(GetProcAddress(ntdll, "RtlGetVersion"));
-	if (!rtlGetVersion) return NotFind;
-
-	if (rtlGetVersion(&osInfo) != 0) return NotFind;
-
-	if (osInfo.dwMajorVersion == 10 && osInfo.dwBuildNumber >= 22000) {
-		LOG_INFO("This is Windows 11");
-		return Win11;
+	auto rtlGetVersion = ntdll
+		? reinterpret_cast<RtlGetVersionPtr>(GetProcAddress(ntdll, "RtlGetVersion"))
+		: nullptr;
+	if (!rtlGetVersion || rtlGetVersion(&osInfo) != 0) {
+		LOG_INFO("Windows version: unknown (RtlGetVersion unavailable)");
+		return NotFind;
 	}
-	if (osInfo.dwMajorVersion == 10) {
-		LOG_INFO("This is Windows 10");
-		return Win10;
-	}
-	if (osInfo.dwMajorVersion == 6 && osInfo.dwMinorVersion == 3) return Win8;
-	if (osInfo.dwMajorVersion == 6 && osInfo.dwMinorVersion == 1) return Win7;
-	return NotFind;
+
+	const unsigned long major = osInfo.dwMajorVersion;
+	const unsigned long minor = osInfo.dwMinorVersion;
+	const unsigned long build = osInfo.dwBuildNumber;
+
+	WindowsOS os = NotFind;
+	const char* name = nullptr;
+	if (major == 10 && build >= 22000)      { os = Win11; name = "Windows 11"; }
+	else if (major == 10)                   { os = Win10; name = "Windows 10"; }
+	else if (major == 6 && minor == 3)      { os = Win8;  name = "Windows 8.1"; }
+	else if (major == 6 && minor == 2)      { os = Win8;  name = "Windows 8"; }
+	else if (major == 6 && minor == 1)      { os = Win7;  name = "Windows 7"; }
+
+	if (name)
+		LOG_INFO("%s (version %lu.%lu, build %lu)", name, major, minor, build);
+	else
+		LOG_INFO("Windows version: unknown (version %lu.%lu, build %lu)", major, minor, build);
+	return os;
+}
+
+WindowsOS GetOsVersion()
+{
+	// The version cannot change while AAE runs: detect and log once.
+	static const WindowsOS os = DetectOsVersion();
+	return os;
 }
 
 static STICKYKEYS g_stickyKeys = { sizeof(STICKYKEYS), 0 };

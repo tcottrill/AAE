@@ -425,6 +425,22 @@ int main(int argc, char** argv)
 				       joy[p].stick[0].axis[0].d1, joy[p].stick[0].axis[0].d2,
 				       joy[p].stick[0].axis[1].d1, joy[p].stick[0].axis[1].d2,
 				       joy_hat);
+				// Every axis the backend exposes: raw (normalised, before the
+				// shaping pass) and shaped (after dead zone / saturation).
+				printf("[pad%d] raw/shaped:", p);
+				for (int s = 0; s < joy[p].num_sticks && s < MAX_JOYSTICK_STICKS; s++) {
+					if (!joy[p].stick[s].has_raw) continue;
+					for (int k = 0; k < joy[p].stick[s].num_axis; k++)
+						printf(" %s%s%s=%.3f/%.3f",
+						       joy[p].stick[s].name ? joy[p].stick[s].name : "stick",
+						       joy[p].stick[s].axis[k].name && joy[p].stick[s].axis[k].name[0] ? "." : "",
+						       joy[p].stick[s].axis[k].name ? joy[p].stick[s].axis[k].name : "",
+						       joy[p].stick[s].axis[k].raw, joy[p].stick[s].axis[k].shaped);
+				}
+				printf("  triggers=%d", joy[p].num_triggers);
+				if (joy[p].num_triggers == 2)
+					printf(" LT=%.3f RT=%.3f", joy[p].trigger[0], joy[p].trigger[1]);
+				printf("\n");
 				fflush(stdout);
 				break;
 			}

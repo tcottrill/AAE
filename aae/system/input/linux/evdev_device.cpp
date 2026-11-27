@@ -79,6 +79,7 @@ EvdevDevice& EvdevDevice::operator=(EvdevDevice&& other) noexcept
 		m_name         = std::move(other.m_name);
 		m_devNode      = std::move(other.m_devNode);
 		m_identity     = std::move(other.m_identity);
+		m_uniq         = std::move(other.m_uniq);
 		m_vendorId     = other.m_vendorId;
 		m_productId    = other.m_productId;
 		m_busType      = other.m_busType;
@@ -149,6 +150,12 @@ bool EvdevDevice::Open(const std::string& devNode, const std::string& identity)
 	if (ioctl(m_fd, EVIOCGNAME(sizeof(nameBuf) - 1), nameBuf) < 0 || !nameBuf[0])
 		snprintf(nameBuf, sizeof(nameBuf), "Unnamed device (%s)", devNode.c_str());
 	m_name = nameBuf;
+
+	// Unique id: a Bluetooth device's address, or a serial number. Many
+	// devices have none (the ioctl fails or returns an empty string).
+	char uniqBuf[128] = {0};
+	if (ioctl(m_fd, EVIOCGUNIQ(sizeof(uniqBuf) - 1), uniqBuf) < 0) uniqBuf[0] = 0;
+	m_uniq = uniqBuf;
 
 	// USB vendor/product. Zeroed on failure so a device that will not answer
 	// EVIOCGID simply matches no family table rather than matching by luck.
@@ -500,6 +507,12 @@ bool EvdevDevice::GetAbsInfo(int axisCode, input_absinfo* out) const
 {
 	if (m_fd < 0 || !out) return false;
 	return ioctl(m_fd, EVIOCGABS(axisCode), out) == 0;
+}
+
+bool EvdevDevice::SetAbsInfo(int axisCode, const input_absinfo& in) const
+{
+	if (m_fd < 0 || !m_writable) { errno = EACCES; return false; }
+	return ioctl(m_fd, EVIOCSABS(axisCode), &in) == 0;
 }
 
 bool EvdevDevice::HasAbsAxis(int axisCode) const

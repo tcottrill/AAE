@@ -49,7 +49,7 @@ public:
     // SHADER_READ_ONLY_OPTIMAL and the swapchain image to
     // COLOR_ATTACHMENT_OPTIMAL.
     void RecordEncode(VkContext& ctx, VkCommandBuffer cmd, uint32_t imageIndex,
-                      float paperWhite, float maxNits);
+                      float paperWhite, float peakNits, float ceilNits);
 
 private:
     bool BuildPipeline(VkContext& ctx);

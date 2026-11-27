@@ -8,6 +8,54 @@
 #include "sys_log.h"
 #include "timer.h"
 
+// HD6301/HD63701 cycles per opcode (MAME cycles_63701, which matches the Hitachi
+// HD6301/HD6303 datasheet). -1 = undefined opcode (TRAP). Rows 0x..Fx, cols x0..xF.
+#define U (-1)
+static const int8_t k_cycles_hd6301[256] = {
+/* 0x */  U, 1, U, U, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+/* 1x */  1, 1, U, U, U, U, 1, 1, 2, 2, 4, 1, U, U, U, U,
+/* 2x */  3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+/* 3x */  1, 1, 3, 3, 1, 1, 4, 4, 4, 5, 1,10, 5, 7, 9,12,
+/* 4x */  1, U, U, 1, 1, U, 1, 1, 1, 1, 1, U, 1, 1, U, 1,
+/* 5x */  1, U, U, 1, 1, U, 1, 1, 1, 1, 1, U, 1, 1, U, 1,
+/* 6x */  6, 7, 7, 6, 6, 7, 6, 6, 6, 6, 6, 5, 6, 4, 3, 5,
+/* 7x */  6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 4, 6, 4, 3, 5,
+/* 8x */  2, 2, 2, 3, 2, 2, 2, U, 2, 2, 2, 2, 3, 5, 3, U,
+/* 9x */  3, 3, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 4, 5, 4, 4,
+/* Ax */  4, 4, 4, 5, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5,
+/* Bx */  4, 4, 4, 5, 4, 4, 4, 4, 4, 4, 4, 4, 5, 6, 5, 5,
+/* Cx */  2, 2, 2, 3, 2, 2, 2, U, 2, 2, 2, 2, 3, U, 3, U,
+/* Dx */  3, 3, 3, 4, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4,
+/* Ex */  4, 4, 4, 5, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5,
+/* Fx */  4, 4, 4, 5, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5,
+};
+
+// MC6801/MC6803 cycles per opcode (Motorola MC6803 datasheet Table 8 "CPU
+// Instruction Map"; identical to MAME cycles_6803). The 6801 re-timed most of
+// the 6800 set -- INX/DEX/TSX/branches 3 instead of 4, indexed read-modify-write
+// 6 instead of 7, JSR/BSR faster -- so 6803 mode must not use the 6800 counts
+// the opcode switch charges. -1 = undefined: those keep the switch's flat
+// illegal-opcode cost.
+static const int8_t k_cycles_6803[256] = {
+/* 0x */  U, 2, U, U, 3, 3, 2, 2, 3, 3, 2, 2, 2, 2, 2, 2,
+/* 1x */  2, 2, U, U, U, U, 2, 2, U, 2, U, 2, U, U, U, U,
+/* 2x */  3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
+/* 3x */  3, 3, 4, 4, 3, 3, 3, 3, 5, 5, 3,10, 4,10, 9,12,
+/* 4x */  2, U, U, 2, 2, U, 2, 2, 2, 2, 2, U, 2, 2, U, 2,
+/* 5x */  2, U, U, 2, 2, U, 2, 2, 2, 2, 2, U, 2, 2, U, 2,
+/* 6x */  6, U, U, 6, 6, U, 6, 6, 6, 6, 6, U, 6, 6, 3, 6,
+/* 7x */  6, U, U, 6, 6, U, 6, 6, 6, 6, 6, U, 6, 6, 3, 6,
+/* 8x */  2, 2, 2, 4, 2, 2, 2, U, 2, 2, 2, 2, 4, 6, 3, U,
+/* 9x */  3, 3, 3, 5, 3, 3, 3, 3, 3, 3, 3, 3, 5, 5, 4, 4,
+/* Ax */  4, 4, 4, 6, 4, 4, 4, 4, 4, 4, 4, 4, 6, 6, 5, 5,
+/* Bx */  4, 4, 4, 6, 4, 4, 4, 4, 4, 4, 4, 4, 6, 6, 5, 5,
+/* Cx */  2, 2, 2, 4, 2, 2, 2, U, 2, 2, 2, 2, 3, U, 3, U,
+/* Dx */  3, 3, 3, 5, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4,
+/* Ex */  4, 4, 4, 6, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5,
+/* Fx */  4, 4, 4, 6, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5,
+};
+#undef U
+
 // =============================================================================
 // Construction / reset / ticks
 // =============================================================================
@@ -47,7 +95,14 @@ void cpu_m6800::reset()
 {
     m_CC = CC_UNUSED | CC_I;   // IRQ masked at reset
     m_wai = false;
+    m_slp = false;
     m_nmi_line = m_irq_line = false;
+
+    // RAM control register ($14): reset forces the RAM-enable bit (6) on but
+    // must NOT clear the standby-power flag (bit 7). That bit surviving reset
+    // is how the Namco System 1 MCU tells a warm start (its own OIM #$80,$14
+    // set it) from a cold power-on, where m_ram_ctrl is still 0.
+    m_ram_ctrl |= 0x40;
 
     // 6803 on-chip peripheral state
     m_p1ddr = m_p2ddr = 0;
@@ -93,7 +148,8 @@ uint8_t cpu_m6800::int_reg_r(uint16_t addr)
     case 0x0A: return (uint8_t)m_counter;
     case 0x0B: return (uint8_t)(m_ocr >> 8);
     case 0x0C: return (uint8_t)m_ocr;
-    default:   return 0;    // serial / input-capture / RAM control: unimplemented
+    case 0x14: return (uint8_t)(m_ram_ctrl | 0x3f);   // unused bits read 1 (MAME rcr_r)
+    default:   return 0;    // serial / input-capture: unimplemented
     }
 }
 
@@ -130,6 +186,10 @@ void cpu_m6800::int_reg_w(uint16_t addr, uint8_t v)
             m_tcsr &= (uint8_t)~TCSR_OCF;
             m_pending_tcsr &= (uint8_t)~TCSR_OCF;
         }
+        break;
+    case 0x14:  // RAM control. Disabling internal RAM (bit 6 = 0) is not
+                // emulated: the driver maps $80-$FF as plain RAM regardless.
+        m_ram_ctrl = v;
         break;
     default: break;
     }
@@ -540,6 +600,16 @@ int cpu_m6800::charge_cycles(int c)
 // -----------------------------------------------------------------------------
 int cpu_m6800::step()
 {
+    // ---- SLP sleep (HD6301): idle until ANY wake source, even with I set ----
+    // Unlike WAI nothing was stacked, so on wake m_slp just drops and the
+    // normal dispatch below takes a full 12-cycle interrupt if it is unmasked;
+    // if the source is masked the CPU simply resumes after the SLP.
+    if (m_slp) {
+        if (!sleep_wake_pending())
+            return charge_cycles(1);
+        m_slp = false;
+    }
+
     // ---- WAI wait-state: idle until an interrupt will actually be taken ----
     // A masked IRQ does not end the wait; NMI always does.
     if (m_wai) {
@@ -580,6 +650,16 @@ int cpu_m6800::step()
     m_PPC = m_PC;
     uint8_t op = fetch8();
     m_last_opcode = op;
+
+    // HD6301 TRAP: an undefined opcode is not skipped. The stacked PC points
+    // at the bad opcode itself and the CPU vectors through $FFEE. MAME charges
+    // the table's 4 cycles for the illegal op plus the 12-cycle entry. Done
+    // before the switch so exec_accumulator's illegal path never runs here.
+    if (m_is_6301 && k_cycles_hd6301[op] < 0) {
+        LOG_INFO("CPU%d: HD6301 TRAP, undefined opcode @%04X: %02X", cpu_num, (unsigned)m_PPC, (unsigned)op);
+        m_PC = m_PPC;
+        return charge_cycles(4 + service_interrupt(0xFFEE));
+    }
 
     switch (op)
     {
@@ -626,6 +706,20 @@ int cpu_m6800::step()
     case 0x11: sub8(m_A, m_B, 0); cycles -= 2; break;                       // CBA
     case 0x16: m_B = m_A; set_NZ8(m_B); set_flag(CC_V, false); cycles -= 2; break; // TAB
     case 0x17: m_A = m_B; set_NZ8(m_A); set_flag(CC_V, false); cycles -= 2; break; // TBA
+    case 0x18:  // XGDX (HD6301): swap D (A:B, A high) and X, no flags
+        if (m_is_6301) {
+            uint16_t d = (uint16_t)((m_A << 8) | m_B);
+            m_A = (uint8_t)(m_X >> 8);
+            m_B = (uint8_t)m_X;
+            m_X = d;
+            cycles -= 2;           // real cost comes from the 6301 table
+        } else goto unhandled;
+        break;
+
+    case 0x1A:  // SLP (HD6301): sleep, nothing stacked (see the SLP block in step())
+        if (m_is_6301) { m_slp = true; cycles -= 4; } else goto unhandled;
+        break;
+
     case 0x19: op_daa(); cycles -= 2; break;                                // DAA
     case 0x1B: m_A = add8(m_A, m_B, 0); cycles -= 2; break;                 // ABA
 
@@ -765,6 +859,29 @@ int cpu_m6800::step()
         cycles -= base;
     } break;
 
+    // ----- HD6301 AIM/OIM/EIM/TIM: mem OP #imm, direct ($7x) or indexed ($6x) -----
+    // The IMMEDIATE byte is fetched before the address byte (opposite of how
+    // the bytes read as "AIM #imm,addr"). N/Z from the result, V cleared, H and
+    // C untouched. TIM only tests (no write-back).
+    case 0x61: case 0x62: case 0x65: case 0x6B:
+    case 0x71: case 0x72: case 0x75: case 0x7B:
+        if (m_is_6301) {
+            const uint8_t imm = fetch8();
+            const uint16_t ea = (op & 0x10) ? ea_direct() : ea_indexed();
+            const uint8_t m = read8(ea);
+            uint8_t r;
+            switch (op & 0x0F) {
+            case 0x2: r = (uint8_t)(m | imm); break;   // OIM
+            case 0x5: r = (uint8_t)(m ^ imm); break;   // EIM
+            default:  r = (uint8_t)(m & imm); break;   // AIM, TIM
+            }
+            set_NZ8(r);
+            set_flag(CC_V, false);
+            if ((op & 0x0F) != 0xB) write8(ea, r);
+            cycles -= 6;           // real cost comes from the 6301 table
+        } else goto unhandled;
+        break;
+
     default:
     unhandled:
         if (op >= 0x80)
@@ -778,6 +895,11 @@ int cpu_m6800::step()
 
     // One instruction done: charge its cost (consumed = -cycles, since `cycles`
     // started at 0 and the opcode switch subtracted from it) and drive the timer.
+    // The HD6301 and the 6801/6803 use their own datasheet cycle tables
+    // instead; the switch's counts are the MC6800's. Undefined 6803 opcodes
+    // keep the switch's flat illegal cost.
+    if (m_is_6301) return charge_cycles(k_cycles_hd6301[op]);
+    if (m_is_6803 && k_cycles_6803[op] > 0) return charge_cycles(k_cycles_6803[op]);
     return charge_cycles(-cycles);
 }
 
@@ -930,15 +1052,26 @@ int cpu_m6800::exec(int cycles)
     int instr_budget = cycles;
     int total = 0;
 
-    // WAI wait-state: idle in SMALL CHUNKS, not the whole slice at once.
+    // Clear any stale yield request left over from a previous exec() call.
+    // Normally request_yield() and the check below consume a request within
+    // the same exec() call it was raised in, but a request could in theory
+    // survive to here (e.g. raised on the very last step of a call, with
+    // nothing after it to observe the flag) -- start every call with a clean
+    // slate so it can't cause an unrelated later call to return early.
+    m_yield_requested = false;
+
+    // WAI/SLP wait-state: idle in SMALL CHUNKS, not the whole slice at once.
     // charge_cycles() drives timer_update(), and a timer callback can assert an
     // interrupt line MID-slice. Consuming the entire slice in one charge would
     // delay the wake-up to the next slice -- up to a slice of latency/jitter
     // that real hardware (which leaves WAI within a couple of cycles of
     // assertion) does not have. Re-check the wake condition between chunks.
-    while (instr_budget > 0 && m_wai) {
-        if (m_nmi_line || (m_irq_line && !get_flag(CC_I))
-            || (!get_flag(CC_I) && timer_irq_ready()))
+    // SLP wakes on any source regardless of CC.I (sleep_wake_pending()); WAI
+    // only on one that will actually be taken.
+    while (instr_budget > 0 && (m_wai || m_slp)) {
+        if (m_slp ? sleep_wake_pending()
+                  : (m_nmi_line || (m_irq_line && !get_flag(CC_I))
+                     || (!get_flag(CC_I) && timer_irq_ready())))
             break;              // step() below handles the actual wake/service
         int chunk = (instr_budget < 8) ? instr_budget : 8;
         total += charge_cycles(chunk);
@@ -950,6 +1083,13 @@ int cpu_m6800::exec(int cycles)
         int c = step();
         total += c;
         instr_budget -= c;
+
+        // MAME-style scheduler().synchronize(): a memory-write handler called
+        // from inside that step() asked us to stop. Return now with
+        // total < cycles so cpu_run's scheduler sees the short return and hands
+        // control to the other CPU immediately instead of running this one out
+        // to its full budget first.
+        if (m_yield_requested) break;
     }
     return total;
 }

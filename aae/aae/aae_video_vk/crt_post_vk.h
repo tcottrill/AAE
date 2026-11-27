@@ -89,6 +89,11 @@ struct CrtMonitorParamsVK
     float maskStrength = 0.0f;  // uMaskStrength
     float maskScale = 1.0f;     // uMaskScale
     float softPhosphor = 0.0f; // separate 6100 shader mode, bypasses raster processing
+    // HDR: scene value of a full-intensity beam in the source image,
+    // (beam peak / paper white)^(1/2.2). The colour pass divides its input by
+    // this, runs its 0..1 math with 1.0 = beam peak, and multiplies it back.
+    // 1.0 = SDR / no HDR expansion in the source (exact no-op).
+    float hdrScale = 1.0f;
 };
 
 struct CrtPostVKCreateInfo

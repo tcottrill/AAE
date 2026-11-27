@@ -285,8 +285,19 @@ const char* osd_key_name(int keycode);
 const char* osd_joy_name(int joycode);
 void        osd_poll_joysticks(void);
 int         osd_joy_pressed(int joycode);
+int         osd_joy_pressed_4way(int joycode);   // direction inputs of 4-way games: one direction from an analog stick (see os_input.cpp)
 int         osd_joy_pressed_fire_stick(int joycode);   // Player 1 IPT_JOYSTICKRIGHT_*: also P1 pad's right thumbstick
 int         osd_menu_joy_index(void);   // joy[] slot the menu/exit dialog follow (Player 1's pad)
+int         osd_menu_dir_pressed(int dir);   // OSD_JOY_LEFT/RIGHT/UP/DOWN on that pad (stick, or hat on a raw device)
+void        osd_ui_joy_poll(void);           // once per frame: latch joystick presses of Open Menu / Pause / Cancel
+int         osd_ui_joy_pressed(int ipt_type);   // 1 on the frame IPT_UI_CONFIGURE / _PAUSE / _CANCEL's joystick binding went down
+struct CabShiftOut;                          // cab_shift.h
+void        osd_cab_shift_poll(void);        // once per frame: run the cabinet Start 1 shift layer
+const CabShiftOut* osd_cab_shift(void);      // this frame's result
+int         osd_cab_shift_active(void);      // 1 while the layer is switched on for Player 1's device
+struct AnalogSource;                         // analog_map.h (which includes this header)
+int         osd_joy_resolve(int player);     // joy[] slot a player's joystick number resolves to (-1 none)
+float       osd_analog_source_read(const AnalogSource& s, int* present);   // shaped stick axis or trigger; *present = 0 when it does not exist
 void        osd_analogjoy_read(int player, int* analog_x, int* analog_y);
 void        osd_trak_read(int player, int* deltax, int* deltay);
 

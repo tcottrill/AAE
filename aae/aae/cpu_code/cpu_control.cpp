@@ -3,6 +3,7 @@
 #include "aae_mame_driver.h"
 #include "ccpu.h"
 #include "timer.h"
+#include "timing_probe.h"
 
 static int cyclecount[4];
 static int reset_cpu_status[4];
@@ -31,6 +32,10 @@ static int cpu_framecounter = 0; //This is strictly for the cinematronics games.
 //static int cpu_enabled[MAX_CPU];
 static int cpurunning[MAX_CPU];
 static int ran_this_frame[MAX_CPU];
+// Cycles each CPU ran past the end of the last frame (instruction overshoot,
+// 0-6 for a 6502). The next frame's counters start from this instead of 0,
+// so over time a CPU runs exactly cycles_per_frame per frame.
+static int s_frame_carry[4] = { 0, 0, 0, 0 };
 static int current_slice;
 static int s_slice_divisions = 1;   // cpu_run's max_divisions, mirrored for getscanline
 /* (needed by cpu_getfcount) */
@@ -197,7 +202,8 @@ int get_exact_cyclecount(int cpu)
 	case CPU_M6800:
 	case CPU_M6802:
 	case CPU_M6808:
-	case CPU_M6803: pending = m_cpu_6800[cpu]->get6800ticks(0);         break;
+	case CPU_M6803:
+	case CPU_HD63701: pending = m_cpu_6800[cpu]->get6800ticks(0);         break;
 	case CPU_68000: pending = 0; // avoid double count with Musashi
 		break;
 	default:        pending = 0; break;
@@ -355,6 +361,7 @@ int cpu_getppc()
 	case CPU_M6802:
 	case CPU_M6808:
 	case CPU_M6803:
+	case CPU_HD63701:
 		return m_cpu_6800[active_cpu]->get_ppc();
 		break;
 	}
@@ -395,6 +402,7 @@ int cpu_getpc()
 	case CPU_M6802:
 	case CPU_M6808:
 	case CPU_M6803:
+	case CPU_HD63701:
 		return m_cpu_6800[active_cpu]->get_pc();
 		break;
 
@@ -461,12 +469,16 @@ void cpu_clear_cyclecount_eof()
 {
 	int x;
 
+	tprobe::frame_end(cyclecount[0], s_frame_carry[0]);
+
 	for (x = 0; x < totalcpu; x++)
 	{
 		if (config.debug_profile_code) {
 			LOG_INFO("Clear CPU#: %d count at clear is: %d", x, cyclecount[x]);
 		}
-		cyclecount[x] = 0;
+		// Start the next frame's count at the cycles this frame overshot by,
+		// matching ran_this_frame in cpu_run().
+		cyclecount[x] = s_frame_carry[x];
 	}
 }
 
@@ -578,6 +590,7 @@ void cpu_do_int_imm(int cpunum, int int_type)
 	case CPU_M6802:
 	case CPU_M6808:
 	case CPU_M6803:
+	case CPU_HD63701:
 		m_cpu_6800[cpunum]->m6800_Cause_Interrupt(
 			(int_type == INT_TYPE_NMI) ? M6800_INT_NMI : M6800_INT_IRQ
 		);
@@ -703,6 +716,7 @@ int cpu_exec_now(int cpu, int cycles)
 	case CPU_M6802:
 	case CPU_M6808:
 	case CPU_M6803:
+	case CPU_HD63701:
 		m_cpu_6800[cpu]->exec6800(cycles);
 		ticks = m_cpu_6800[cpu]->get6800ticks(0xff);
 		break;
@@ -731,8 +745,8 @@ int cpu_exec_now(int cpu, int cycles)
 //
 // Two things have to line up for a call here to actually shorten the
 // timeslice:
-//   1. The CORE has to know how to stop early. Only cpu_m6809 does today
-//      (see cpu_m6809::request_yield() / cpu_m6809::exec()). Add a core by
+//   1. The CORE has to know how to stop early. Only cpu_m6809 and cpu_m6800
+//      do today (see their request_yield() / exec()). Add a core by
 //      giving it the same "flag checked after each step(), cleared at the
 //      top of exec()" pattern.
 //   2. The SCHEDULER has to notice. s_cpu_yield_pending[active_cpu] is set
@@ -761,10 +775,20 @@ void cpu_yield(void)
 		}
 		break;
 
+	case CPU_M6800:
+	case CPU_M6802:
+	case CPU_M6808:
+	case CPU_M6803:
+	case CPU_HD63701:
+		if (m_cpu_6800[active_cpu]) {
+			m_cpu_6800[active_cpu]->request_yield();
+			s_cpu_yield_pending[active_cpu] = true;
+		}
+		break;
+
 	default:
 		// Not implemented for CPU_MZ80, CPU_M6502, CPU_8080, CPU_8085,
-		// CPU_8039/CPU_8035, CPU_M6800/CPU_M6802/CPU_M6808/CPU_M6803, or
-		// CPU_68000: none of those cores has a yield-request hook, so this
+		// CPU_8039/CPU_8035, or CPU_68000: none of those cores has a yield-request hook, so this
 		// is a harmless no-op for them -- the latch write itself still
 		// happens, only the "hand off to the other CPU right now" behavior
 		// is unavailable until a core gets the same treatment as cpu_m6809.
@@ -792,9 +816,12 @@ void cpu_run(void)
 {
 	int ran, target_cycles, next_interrupt_cycles;
 
-	// reset per-frame accumulators
-	tickcount[0] = tickcount[1] = tickcount[2] = tickcount[3] = 0;
-	ran_this_frame[0] = ran_this_frame[1] = ran_this_frame[2] = ran_this_frame[3] = 0;
+	tprobe::g_ready = true;
+
+	// Reset the per-frame accumulators to the cycles the previous frame ran
+	// past its end (see s_frame_carry), not to zero.
+	for (int i = 0; i < 4; ++i)
+		tickcount[i] = ran_this_frame[i] = s_frame_carry[i];
 
 	active_cpu = 0;
 
@@ -995,6 +1022,19 @@ void cpu_run(void)
 	// guest memory outside the loop (F3 reset in msg_loop, the watchdog, UI code)
 	// indexes memory_region[active_cpu]; leaving it at totalcpu reads a null region.
 	active_cpu = 0;
+
+	// A CPU stops on an instruction boundary, so it ends the frame a few
+	// cycles past cycles_per_frame. Those cycles belong to the next frame:
+	// carry them, or every frame runs that much long and anything that
+	// rebuilds time as frame * cycles_per_frame (the POKEY adapter) loses them.
+	for (int i = 0; i < 4; ++i)
+	{
+		int over = (i < totalcpu && cycles_per_frame[i] > 0) ? ran_this_frame[i] - cycles_per_frame[i] : 0;
+		if (over < 0) over = 0;
+		if (cycles_per_frame[i] > 0 && over >= cycles_per_frame[i]) over = cycles_per_frame[i] - 1;
+		s_frame_carry[i] = over;
+	}
+
 	// End of CPU Update, update and check frame counter
 	cpu_framecounter++;
 }
@@ -1048,6 +1088,7 @@ void cpu_reset(int cpunum)
 	case CPU_M6802:
 	case CPU_M6808:
 	case CPU_M6803:
+	case CPU_HD63701:
 		m_cpu_6800[cpunum]->reset6800();
 		break;
 
@@ -1097,7 +1138,8 @@ void cpu_clear_pending_int(int int_type, int cpunum)
 	case CPU_M6800:
 	case CPU_M6802:
 	case CPU_M6808:
-	case CPU_M6803: m_cpu_6800[cpunum]->m6800_Clear_Pending_Interrupts(); break;
+	case CPU_M6803:
+	case CPU_HD63701: m_cpu_6800[cpunum]->m6800_Clear_Pending_Interrupts(); break;
 	default: break;
 	}
 }
@@ -1141,7 +1183,8 @@ void free_cpu_memory()
 		case CPU_M6800:
 		case CPU_M6802:
 		case CPU_M6808:
-		case CPU_M6803:  delete m_cpu_6800[x];   m_cpu_6800[x] = nullptr; break;
+		case CPU_M6803:
+		case CPU_HD63701: delete m_cpu_6800[x];   m_cpu_6800[x] = nullptr; break;
 		case CPU_68000:  delete m_cpu_68000[x];  m_cpu_68000[x] = nullptr; break;
 		default: break;
 		}
@@ -1163,6 +1206,7 @@ void init_cpu_config()
 		interrupt_enable[x] = 1;
 		interrupt_vector[x] = 0xff;
 		cyclecount[x] = 0;
+		s_frame_carry[x] = 0;
 		// Clear any reset callback left over from a previous game, so it
 		// never leaks into the next driver. A driver that wants one
 		// re-registers it below via its post_cpu_init hook, which runs
@@ -1231,6 +1275,13 @@ void init_cpu_config()
 			init6800(C.memory_read, C.memory_write, i);
 			m_cpu_6800[i]->set_m6803_mode(true);
 			m_cpu_6800[i]->reset6800();   // re-vector with internal regs live
+			break;
+
+		case CPU_HD63701:
+			LOG_INFO("Init HD63701 CPU %d called", i);
+			init6800(C.memory_read, C.memory_write, i);
+			m_cpu_6800[i]->set_hd6301_mode(true);   // implies 6803 mode
+			m_cpu_6800[i]->reset6800();             // re-vector with internal regs live
 			break;
 
 		default:

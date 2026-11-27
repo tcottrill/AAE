@@ -37,11 +37,25 @@ extern int g_artcropAvailable;   // 1 = crop-bezel mode is usable (requires beze
 
 int  get_menu_status();
 void set_menu_status(int on);
+// 100 while the menu is at tab level; greater than 100 inside a sub-page
+// (button lists, DIP switches, player devices...). msg_loop uses "> 100" to
+// choose between "back one level" and "close the menu".
 int  get_menu_level();
 void set_menu_level_top();
-// Go back one menu level (nested submenus return to their parent, e.g.
-// the monitor setups return to VIDEO SETUP; top-level submenus to root).
+// Go back one level: close an open binding choice box, or leave the open
+// sub-page for the tab it was opened from.
 void menu_navigate_back();
+// Step to the previous (dir < 0) or next tab, wrapping. Tab level only.
+// Gamepad shoulder buttons; a cabinet reaches the tabs by pushing up past
+// the first row.
+void menu_change_tab(int dir);
+// The dark backdrop and outline all menu-style panels share, in the 1024x768
+// overlay (y runs upward). Call between VF.Begin() and VF.End().
+void menu_draw_panel(float left, float bottom, float right, float top);
+// True while the menu has collapsed to its live tuning strip: one picture
+// setting along the bottom edge, the rest of the screen left clear so the
+// change can be judged. The renderer skips its full-screen dim then.
+bool menu_live_strip_active();
 // True while a PRESS KEY/BUTTON capture is waiting. msg_loop must not feed the
 // pad's menu shortcuts (back, select, stick) to the menu then, or they would
 // abort the capture instead of being bound.

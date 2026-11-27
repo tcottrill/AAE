@@ -31,6 +31,9 @@
 #include "cpu_code/timer.h"    // timer_init()
 #include "vidhrdwr/mame_vector.h" // vector_add_point/vector_clear_list/vector_add_clip (AVG path, see below)
 #include "config.h"            // config.exrompath
+#include "timing_probe.h"      // tprobe::close()
+#include "machine_clock.h"     // DISPLAY SYNC
+#include "sys_input.h"         // key[] (defined in null_backends.cpp)
 
 // ---------------------------------------------------------------------------
 // The vector sink. This is exactly what a Teensy backend does instead,
@@ -80,12 +83,12 @@ void set_shot_texture_ready(bool) {}
 // hardware emulation in aae_avg.cpp is producing real vector output with
 // nothing attached to consume it.
 // ---------------------------------------------------------------------------
-void vector_add_point(int x, int y, unsigned int color, int intensity)
-{
-	add_line((float)x, (float)y, (float)x, (float)y, intensity, (rgb_t)color);
-}
-void vector_add_clip(int, int, int, int) {}
-void vector_clear_list() {}
+// UPDATE: mame_vector.cpp has since moved into aae_core, so the real
+// vector_add_point / vector_add_clip / vector_clear_list are linked from
+// there and the forwarding stubs that used to live here are gone. Nothing
+// calls vector_update() in this loop, so add_line() is no longer reached for
+// AVG games and their vector count prints as 0 (exit code 1). A timing run
+// reads the AAE_TIMING_PROBE log instead.
 
 // ---------------------------------------------------------------------------
 // init_machine_headless
@@ -197,24 +200,62 @@ int main(int argc, char** argv)
 		}
 	}
 
+	// DISPLAY SYNC (machine_clock.h): AAE_DISPLAY_SYNC=board selects board
+	// speed; anything else is the default, the machine underclocked to 60 Hz.
+	{
+		const char* ds = std::getenv("AAE_DISPLAY_SYNC");
+		config.display_sync = (ds && std::strcmp(ds, "board") == 0) ? DISPLAY_SYNC_BOARD : DISPLAY_SYNC_LOCK60;
+	}
+	mclock::begin_game();
 	timer_init();
+
+	// The POKEY adapter refuses to start without a sample rate, and a game
+	// with no POKEY reads its option switches as $FF. Nothing plays the audio.
+	if (config.samplerate <= 0) config.samplerate = 48000;
 
 	if (drv->init_game)
 	{
-		if (drv->init_game() != 0)
-		{
-			std::printf("headless: driver init_game() failed\n");
-			return 2;
-		}
+		// The return value is not checked, as in aae_emulator.cpp's run_game():
+		// drivers disagree on it (asteroid returns 0, bwidow returns 1).
+		drv->init_game();
+		mclock::after_init();
 	}
 
 	init_cpu_config();
 
 	std::printf("headless: init complete, running %d frames of '%s'\n", frameCount, gameName);
 
+	// Optional key script (argv[3]): one "<frame> <key code> <0|1>" per line,
+	// key code as in osdepend.h (0x35 = 5, 0x31 = 1, 0x20 = space). Lets a
+	// timing run coin up, start and press buttons at exact frames.
+	struct KeyEvent { int frame; int code; int down; };
+	KeyEvent keyEvents[256];
+	int keyEventCount = 0;
+	if (argc > 3)
+	{
+		if (FILE* ks = std::fopen(argv[3], "r"))
+		{
+			char line[128];
+			while (keyEventCount < 256 && std::fgets(line, sizeof line, ks))
+			{
+				KeyEvent e{};
+				if (std::sscanf(line, "%d %i %d", &e.frame, &e.code, &e.down) == 3 && e.code >= 0 && e.code < 256)
+					keyEvents[keyEventCount++] = e;
+			}
+			std::fclose(ks);
+			std::printf("headless: %d key events from '%s'\n", keyEventCount, argv[3]);
+		}
+		else
+			std::printf("headless: cannot open key script '%s'\n", argv[3]);
+	}
+
 	// --- core-safe subset of emulator_run(), looped N times -------------
 	for (int frame = 0; frame < frameCount; ++frame)
 	{
+		for (int k = 0; k < keyEventCount; ++k)
+			if (keyEvents[k].frame == frame) key[keyEvents[k].code] = (unsigned char)(keyEvents[k].down ? 1 : 0);
+		if (keyEventCount) update_input_ports();
+
 		cpu_run();
 		if (drv->run_game)
 			drv->run_game();
@@ -223,6 +264,7 @@ int main(int argc, char** argv)
 	}
 
 	// --- teardown ---------------------------------------------------------
+	tprobe::close();
 	if (drv->end_game)
 		drv->end_game();
 

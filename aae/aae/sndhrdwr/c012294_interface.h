@@ -115,6 +115,9 @@ int  pokey3_r(int offset); int  pokey4_r(int offset);
 void pokey1_w(int offset, int data); void pokey2_w(int offset, int data);
 void pokey3_w(int offset, int data); void pokey4_w(int offset, int data);
 int  quad_pokey_r(int offset); void quad_pokey_w(int offset, int data);
+// One write as a board with a 2:1 POKEY clock delivers it: early_data on the
+// clock before, data on its own clock (drivers/warlord.cpp).
+void pokey_write_early(int chip, int offset, int early_data, int data);
 
 // ---------------------------------------------------------------------------
 // AAE MEM callbacks (MemoryReadByte / MemoryWriteByte)

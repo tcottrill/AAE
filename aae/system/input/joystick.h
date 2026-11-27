@@ -294,7 +294,7 @@ void ShutdownInput()
 
 #define MAX_JOYSTICKS           8
 #define MAX_JOYSTICK_AXIS       3
-#define MAX_JOYSTICK_STICKS     5
+#define MAX_JOYSTICK_STICKS     9
 #define MAX_JOYSTICK_BUTTONS    32
 
 //------------------------------------------------------------------------------
@@ -323,6 +323,8 @@ typedef struct JOYSTICK_AXIS_INFO {
     int d1;             // Digital flag: negative direction (Left/Up)
     int d2;             // Digital flag: positive direction (Right/Down)
     const char* name;
+    float raw;          // Backend-normalised input, -1..1 for every axis (unsigned extras are bipolar too; triggers are 0..1); only valid when the stick's has_raw is 1
+    float shaped;       // After the shared shaping pass (dead zone, saturation); what analog bindings read
 } JOYSTICK_AXIS_INFO;
 
 // Information about one or more axes (a stick or slider)
@@ -331,6 +333,8 @@ typedef struct JOYSTICK_STICK_INFO {
     int num_axis;
     JOYSTICK_AXIS_INFO axis[MAX_JOYSTICK_AXIS];
     const char* name;
+    int has_raw;        // Descriptor property: 1 = backend fills axis[].raw for every axis each poll (shaped by the pass)
+    int gate4;          // The single direction a 4-way game reads from this stick (stickshape::Gate4: 0 none, 1 left, 2 right, 3 up, 4 down); 0 for sticks the gate does not apply to
 } JOYSTICK_STICK_INFO;
 
 // Information about a joystick button
@@ -351,6 +355,11 @@ typedef struct JOYSTICK_INFO {
     int is_gamepad;
     JOYSTICK_STICK_INFO stick[MAX_JOYSTICK_STICKS];
     JOYSTICK_BUTTON_INFO button[MAX_JOYSTICK_BUTTONS];
+    int dpad_x, dpad_y;     // D-pad, -1/0/+1; the shaping pass overlays it on stick 0
+    int num_triggers;       // 0 or 2
+    float trigger[2];       // Analog triggers 0..1 (left, right); the pass ORs them into buttons 14/15
+    float trigger_shaped[2];// triggers after calibration, 0..1; equals trigger[] when uncalibrated. Analog bindings and CONTROLLER TEST read this.
+    unsigned short vendor_id, product_id;   // USB ids; 0 = unknown (XInput, WinMM)
 } JOYSTICK_INFO;
 
 //------------------------------------------------------------------------------
@@ -440,6 +449,14 @@ void joystick_set_ignore_list(const char* list);
 // virtualized is not seen twice; a no-op on Windows.
 void joystick_set_steam_hide_env(const char* ignoreDevices, const char* ignoreDevicesExcept);
 
+// aae.ini [input] linux_axis_fuzz (Linux evdev backend; a no-op on Windows).
+// Non-zero = clear (the default): when a gamepad or analog stick connects, AAE
+// sets the kernel's `fuzz` filtering on its analog axes to 0 and puts the kernel's
+// value back when the pad disconnects or AAE exits. Zero = keep: leave it alone.
+// Safe to call after install_joystick(): it restores or clears the pads already
+// attached. Calling it with the current value does nothing.
+void joystick_set_axis_fuzz_clear(int clear);
+
 // Extra gamepad mappings for the Linux evdev backend (SDL mapping strings, one
 // per line; blank lines and '#' comments ignored), handed down before
 // install_joystick(): the value of the SDL_GAMECONTROLLERCONFIG environment
@@ -524,6 +541,13 @@ void set_joystick_hotplug_callback(JoystickHotplugCallback callback);
 // Always returns false when no gamepad-class device is connected.
 bool joystick_check_combo(int player, uint16_t buttonMask);
 
+// Leave some devices out of the chord scan. Bit n set = joy[n] is skipped by
+// joystick_check_combo, exactly as a non-gamepad device is. Used by the
+// cabinet controls SOFTWARE SHIFT setting, where Start 1 + Start 2 on the
+// players' devices means "back" and must not also fire the Start + Back
+// pause chord. Default 0 (nothing excluded).
+void joystick_set_combo_exclude(uint32_t joyIndexMask);
+
 //------------------------------------------------------------------------------
 // Query Functions
 //------------------------------------------------------------------------------
@@ -561,13 +585,19 @@ int joystick_is_connected(int index);
 // Stable device identity (persisted player assignments):
 //   "DI:{instance-guid}" -- DirectInput stick, stable per machine across
 //                           reboots and enumeration-order changes
-//   "XINPUT:n"           -- XInput pad slot n
+//   "XINPUT:n"           -- XInput pad slot n (settings id of a known model: "XINPUT:vvvv:pppp")
 //   "WINMM:n"            -- WinMM fallback position (weak, best-effort)
 //   joystick_get_id(i)      -- id string for the device at joy index i
 //   joystick_find_by_id(id) -- id -> CURRENT joy index, -1 if not present
 // -----------------------------------------------------------------------------
 const char* joystick_get_id(int index);
 int joystick_find_by_id(const char* id);
+
+// Identity that per-device settings and calibration are stored against. Same as joystick_get_id for
+// every device except an XInput pad whose model is known, which gets "XINPUT:vvvv:pppp" (lower-case
+// hex): every pad of that model shares one settings entry. Returns "" when the index is invalid.
+// Player assignment keeps using joystick_get_id ("XINPUT:n"); this is for the settings store only.
+const char* joystick_get_settings_id(int index);
 
 // Returns true if any joystick is currently connected
 bool joystick_any_connected();

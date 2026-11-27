@@ -15,6 +15,17 @@
 #include <cstdio>   // snprintf
 #include <cstring>  // strstr
 #include <new>      // std::nothrow
+#include <fstream>
+#include <string>
+#include <windows.h>
+#include <hidsdi.h>
+#include <cfgmgr32.h>
+#include <initguid.h>
+#include <devpkey.h>
+#include "device_names.h"
+#include "path_helper.h"
+#pragma comment(lib, "hid.lib")
+#pragma comment(lib, "cfgmgr32.lib")
 
 /* Forces RAWINPUTDEVICE and related Win32 APIs to be visible.
  * Only compatible with WIndows XP and above. */
@@ -211,7 +222,8 @@ static bool ri_reg_query_string(HKEY key, const char* value, char* out, DWORD ou
 
 // USB-tree fallback for HID nodes without a DeviceDesc: find the USB device
 // whose ParentIdPrefix prefixes our instance id and use its DeviceDesc.
-static bool ri_name_from_usb_tree(const char* regpath, char* out, size_t outlen)
+// rawOut (optional, rawOutLen bytes) receives the untrimmed DeviceDesc.
+static bool ri_name_from_usb_tree(const char* regpath, char* out, size_t outlen, char* rawOut = nullptr, size_t rawOutLen = 0)
 {
 	// instance id = final chunk of the HID regpath, e.g. "7&2f4c...&0&0000"
 	const char* parentid = strrchr(regpath, '\\');
@@ -254,6 +266,7 @@ static bool ri_name_from_usb_tree(const char* regpath, char* out, size_t outlen)
 				if (ri_reg_query_string(instkey, "DeviceDesc", desc, sizeof(desc)))
 				{
 					snprintf(out, outlen, "%s", ri_trim_desc_prefix(desc));
+					if (rawOut && rawOutLen) snprintf(rawOut, rawOutLen, "%s", desc);
 					found = true;
 				}
 			}
@@ -265,8 +278,83 @@ static bool ri_name_from_usb_tree(const char* regpath, char* out, size_t outlen)
 	return found;
 }
 
-// Resolve the best display name for a device: registry DeviceDesc first,
-// USB-tree fallback for bare HID nodes, VID/PID short form as a last resort.
+// usb.ids, loaded once on first use (optional file next to aae.ini / the exe).
+static UsbIdsTable ri_load_usb_ids()
+{
+	UsbIdsTable table;
+	std::ifstream f(getpathM(nullptr, "usb.ids"), std::ios::binary);
+	if (f)
+	{
+		constexpr std::streamoff kMax = 4 * 1024 * 1024;
+		f.seekg(0, std::ios::end);
+		std::streamoff size = f.tellg();
+		f.seekg(0, std::ios::beg);
+		if (size > kMax)
+		{
+			LOG_INFO("RawInput: usb.ids larger than 4 MB; ignored");
+		}
+		else if (size > 0)
+		{
+			std::string text((size_t)size, '\0');
+			f.read(&text[0], size);
+			text.resize((size_t)f.gcount());
+			usb_ids_parse(text.data(), text.size(), &table);
+		}
+	}
+	else
+	{
+		LOG_INFO("RawInput: usb.ids not found; device names without it");
+	}
+	return table;
+}
+
+static const UsbIdsTable& ri_usb_ids()
+{
+	static const UsbIdsTable t = ri_load_usb_ids();
+	return t;
+}
+
+// Keyboard/mouse HID collections can't be opened, so the product name is read from
+// the bus-reported description of the device node or its parent (up to 3 nodes).
+static std::string ri_bus_reported_name(const char* path)
+{
+	WCHAR wpath[512] = { 0 };
+	if (MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, (int)(sizeof(wpath) / sizeof(WCHAR))) <= 0)
+		return std::string();
+
+	WCHAR instId[512] = { 0 };
+	ULONG size = (ULONG)sizeof(instId);
+	DEVPROPTYPE type = 0;
+	if (CM_Get_Device_Interface_PropertyW(wpath, &DEVPKEY_Device_InstanceId, &type,
+		(PBYTE)instId, &size, 0) != CR_SUCCESS || type != DEVPROP_TYPE_STRING || !instId[0])
+		return std::string();
+
+	DEVINST dev = 0;
+	if (CM_Locate_DevNodeW(&dev, instId, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
+		return std::string();
+
+	for (int depth = 0; depth < 3; ++depth)
+	{
+		WCHAR name[256] = { 0 };
+		size = (ULONG)sizeof(name) - sizeof(WCHAR);
+		type = 0;
+		if (CM_Get_DevNode_PropertyW(dev, &DEVPKEY_Device_BusReportedDeviceDesc, &type,
+			(PBYTE)name, &size, 0) == CR_SUCCESS && type == DEVPROP_TYPE_STRING && name[0])
+		{
+			char utf8[512] = { 0 };
+			if (WideCharToMultiByte(CP_UTF8, 0, name, -1, utf8, (int)sizeof(utf8), nullptr, nullptr) > 0)
+				return std::string(utf8);
+			return std::string();
+		}
+		DEVINST parent = 0;
+		if (CM_Get_Parent(&parent, dev, 0) != CR_SUCCESS)
+			break;
+		dev = parent;
+	}
+	return std::string();
+}
+
+// Resolve the best display name for a device (see device_pick_name for the order).
 static void ri_friendly_device_name(HANDLE hDevice, char* out, size_t outlen)
 {
 	char path[256] = { 0 };
@@ -279,27 +367,84 @@ static void ri_friendly_device_name(HANDLE hDevice, char* out, size_t outlen)
 		return;
 	}
 
+	DeviceNameSources src;
+
+	// Registry DeviceDesc: HID node first; when missing or generic, the USB tree too.
+	char rawDesc[256] = { 0 };
+	bool haveRaw = false;
 	char regpath[512];
 	if (ri_device_regpath(path, regpath, sizeof(regpath)))
 	{
 		HKEY key;
 		if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, regpath, 0, KEY_READ, &key) == ERROR_SUCCESS)
 		{
-			char desc[256];
-			bool got = ri_reg_query_string(key, "DeviceDesc", desc, sizeof(desc));
+			haveRaw = ri_reg_query_string(key, "DeviceDesc", rawDesc, sizeof(rawDesc));
 			RegCloseKey(key);
-			if (got)
-			{
-				snprintf(out, outlen, "%s", ri_trim_desc_prefix(desc));
-				return;
-			}
 		}
 
-		if (strstr(regpath, "HID") && ri_name_from_usb_tree(regpath, out, outlen) && out[0])
-			return;
+		bool needUsb = !haveRaw || device_desc_is_generic(rawDesc);
+		if (needUsb && strstr(regpath, "HID"))
+		{
+			char trimmed[256], usbRaw[256] = { 0 };
+			if (ri_name_from_usb_tree(regpath, trimmed, sizeof(trimmed), usbRaw, sizeof(usbRaw)) && usbRaw[0])
+			{
+				// keep a generic HID-node value as the fallback unless the USB one is better
+				if (!haveRaw || !device_desc_is_generic(usbRaw))
+				{
+					snprintf(rawDesc, sizeof(rawDesc), "%s", usbRaw);
+					haveRaw = true;
+				}
+			}
+		}
+	}
+	if (haveRaw)
+	{
+		if (device_desc_is_generic(rawDesc))
+			src.genericDesc = ri_trim_desc_prefix(rawDesc);
+		else
+			src.vendorDesc = ri_trim_desc_prefix(rawDesc);
 	}
 
-	ri_short_device_name(hDevice, out, outlen);
+	// HID product string.
+	{
+		HANDLE h = CreateFileA(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			WCHAR buf[128] = { 0 };
+			if (HidD_GetProductString(h, buf, (ULONG)(sizeof(buf) - sizeof(WCHAR))) && buf[0])
+			{
+				char utf8[512] = { 0 };
+				if (WideCharToMultiByte(CP_UTF8, 0, buf, -1, utf8, (int)sizeof(utf8), nullptr, nullptr) > 0)
+					src.hidProduct = utf8;
+			}
+			CloseHandle(h);
+		}
+	}
+	if (src.hidProduct.empty())
+		src.hidProduct = ri_bus_reported_name(path);
+
+	// usb.ids lookup, only when nothing better has named the device.
+	uint16_t vid = 0, pid = 0;
+	if (device_path_vid_pid(path, &vid, &pid))
+	{
+		src.hasVidPid = true;
+		src.pid = pid;
+		if (src.vendorDesc.empty() && src.hidProduct.empty())
+		{
+			std::string v, p;
+			if (usb_ids_find(ri_usb_ids(), vid, pid, &v, &p))
+			{
+				src.idsVendor = v;
+				src.idsProduct = p;
+			}
+		}
+	}
+
+	char shortName[64];
+	ri_short_device_name(hDevice, shortName, sizeof(shortName));
+	src.shortForm = shortName;
+
+	snprintf(out, outlen, "%s", device_name_ascii(device_pick_name(src)).c_str());
 }
 
 // Store device paths in an ini-safe form: the ini parser strips everything

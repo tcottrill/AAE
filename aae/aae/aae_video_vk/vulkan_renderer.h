@@ -42,6 +42,12 @@ void vkchain_request_snapshot(void);
 // GL-direct and invisible under Vulkan). x,y is the rect CENTER, matching
 // VectorFont::DrawQuad's own parameter convention.
 void vkchain_gui_draw_quad(float x, float y, float width, float height, rgb_t color);
+#include <cstdint>
+// The Vulkan half of gui_image_draw (opengl_renderer.h): a streamed RGBA
+// picture in a rectangle given by its centre, same placement rules as
+// vkchain_gui_draw_quad. Does nothing while the rotation canvas is open.
+void vkchain_gui_draw_image(float x, float y, float width, float height,
+                            const uint32_t* rgba, int imgW, int imgH);
 
 // True only while render_ui_overlays() is being replayed for the in-game
 // overlay pass (menu / PAUSED / exit dialog / FPS).
