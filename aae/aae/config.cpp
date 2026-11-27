@@ -421,6 +421,7 @@ void setup_config() {
     config.vectrail = get_config_int("main", "vectortrail", kDefVecTrail);
     config.starwars_fuzz = get_config_int("main", "starwars_fuzz", 1);
     config.starwars_yoke_cal = get_config_int("main", "starwars_yoke_cal", 1);
+    config.redbaron_pot_cal = get_config_int("main", "redbaron_pot_cal", 1);
     config.gui_vector_only = get_config_int("main", "gui_vector_only", 0);
     {
         // Frontend style: "classic" (the original centred list) or "wheel".
@@ -665,6 +666,7 @@ void setup_config() {
         config.vectrail = get_config_int("main", "vectortrail", config.vectrail);
         config.starwars_fuzz = get_config_int("main", "starwars_fuzz", config.starwars_fuzz);
         config.starwars_yoke_cal = get_config_int("main", "starwars_yoke_cal", config.starwars_yoke_cal);
+        config.redbaron_pot_cal = get_config_int("main", "redbaron_pot_cal", config.redbaron_pot_cal);
         config.glow_filter  = get_config_int("main", "glow_filter", config.glow_filter);
         config.glow2_gain   = get_config_float("main", "glow2_gain",   config.glow2_gain);
         config.glow2_spread = get_config_float("main", "glow2_spread", config.glow2_spread);

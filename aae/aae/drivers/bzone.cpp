@@ -14,6 +14,7 @@
 //============================================================================
 
 #include <cmath>
+#include <cstring>      // memcmp
 #include "bzone.h"
 #include "aae_mame_driver.h"
 #include "mixer.h"
@@ -462,8 +463,71 @@ static int bzone_mathbox_start()
 	return 0;
 }
 
+/************ Red Baron stick calibration *****************************/
+
+// The game calibrates its stick itself (RBGRND.MAC NMI, RBARON.MAC POTSCL /
+// POT.X). Per axis it keeps POTMIN ($DB/$DC) and PTRNGE ($DF/$E0): PWRINT
+// sets POTMIN to $FF at power-on, then each pot sample moves POTMIN down one
+// count when the reading is below it and PTRNGE up one count when the reading
+// is past POTMIN + PTRNGE; every 100 value changes it shrinks the range by a
+// count at each end. "Straight" is POTMIN + PTRNGE/2, with 2 counts of
+// hysteresis - the middle of the travel SEEN since power-on, not $80. A real
+// stick hits both stops all the time; a gamepad flicked unevenly leaves the
+// middle off $80, and a centred stick then rolls the plane until the stick
+// has been held hard left and hard right.
+//
+// With redbaron_pot_cal = 1 (the default) the driver keeps both axes at the
+// values of a perfectly calibrated pot over the port's 64..192 travel
+// (POTMIN = $40, PTRNGE = $80, middle = $80 = the port's rest value), so a
+// centred stick flies straight from the first frame. 0 leaves the game's own
+// calibration alone. Not applied in self-test (its RAM test owns those cells).
+//
+// Both ROM sets carry the same two chips; the hold only runs when the code it
+// relies on is where the listing puts it.
+static constexpr UINT16 RB_POTMIN = 0x00db;   // 2 bytes, one per axis
+static constexpr UINT16 RB_PTRNGE = 0x00df;   // 2 bytes, one per axis
+static constexpr UINT8  RB_POTCAL_MIN = 0x40;
+static constexpr UINT8  RB_POTCAL_RANGE = 0x80;
+static bool rb_pot_cal_ok = false;
+
+static void redbaron_pot_cal_find()
+{
+	const UINT8* rom = memory_region(REGION_CPU1);
+	// POTSCL: LDA PTRNGE+1 / TAY / CPY #$10 (036997-01 + $5C5)
+	static const UINT8 potscl[] = { 0xa5, 0xe0, 0xa8, 0xc0, 0x10 };
+	// NMI pot reader: SEC / SBC POTMIN,X / BCS (036996-01 + $2DB)
+	static const UINT8 nmi[] = { 0x38, 0xf5, 0xdb, 0xb0 };
+	rb_pot_cal_ok = memcmp(rom + 0x6dc5, potscl, sizeof(potscl)) == 0
+		&& memcmp(rom + 0x72db, nmi, sizeof(nmi)) == 0;
+	if (rb_pot_cal_ok)
+		LOG_INFO("redbaron: stick calibration cells at $%02X/$%02X, redbaron_pot_cal=%d",
+			RB_POTMIN, RB_PTRNGE, config.redbaron_pot_cal);
+	else
+		LOG_INFO("redbaron: stick calibration code not found in this ROM set, redbaron_pot_cal has no effect");
+}
+
+static void redbaron_pot_cal_hold()
+{
+	if (!rb_pot_cal_ok || !config.redbaron_pot_cal) return;
+	if (!(readinputport(0) & 0x10)) return;   // self-test switch on
+
+	UINT8* ram = Machine->memory_region[REGION_CPU1];
+	for (int axis = 0; axis < 2; axis++)
+	{
+		ram[RB_POTMIN + axis] = RB_POTCAL_MIN;
+		ram[RB_PTRNGE + axis] = RB_POTCAL_RANGE;
+	}
+}
+
+void run_redbaron()
+{
+	run_bzone();
+	redbaron_pot_cal_hold();
+}
+
 int init_redbaron()
 {
+	redbaron_pot_cal_find();
 
 	//init6502(RedBaronRead, RedBaronWrite, 0x7fff, CPU0);
 	bzone_sound_reset();   // no engine state left over from a Battlezone session
@@ -933,7 +997,7 @@ AAE_DRIVER_END()
 // Red Baron
 AAE_DRIVER_BEGIN(drv_redbaron, "redbaron", "Red Baron (Revision 2)")
 AAE_DRIVER_ROM(rom_redbaron)
-AAE_DRIVER_FUNCS(&init_redbaron, &run_bzone, &end_bzone)
+AAE_DRIVER_FUNCS(&init_redbaron, &run_redbaron, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_redbaron)
 AAE_DRIVER_SAMPLES(redbaron_samples)
 AAE_DRIVER_ART(redbaronart)
@@ -959,7 +1023,7 @@ AAE_DRIVER_END()
 // Red Baron
 AAE_DRIVER_BEGIN(drv_redbarona, "redbarona", "Red Baron (Revision 1)")
 AAE_DRIVER_ROM(rom_redbarona)
-AAE_DRIVER_FUNCS(&init_redbaron, &run_bzone, &end_bzone)
+AAE_DRIVER_FUNCS(&init_redbaron, &run_redbaron, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_redbaron)
 AAE_DRIVER_SAMPLES(redbaron_samples)
 AAE_DRIVER_ART(redbaronart)

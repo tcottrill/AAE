@@ -118,6 +118,13 @@ typedef struct {
 	// both stops). See "Yoke calibration" in drivers/starwars.cpp.
 	int starwars_yoke_cal;
 
+	// Red Baron: keep the game's own stick calibration (pot minimum and range
+	// per axis) at the values of a centred full-travel pot, so a centred
+	// stick flies straight. 0 = leave the game's self-calibration alone (it
+	// rolls until the stick has been held against both stops). See "Red
+	// Baron stick calibration" in drivers/bzone.cpp.
+	int redbaron_pot_cal;
+
 	// --- Glow blur selector + dual-filter pyramid tuning (glow_filter=1) ---
 	// All live-adjustable from the VECTOR MONITOR SETUP menu; both renderers
 	// read them per frame. gain is deliberately large: the pyramid is
