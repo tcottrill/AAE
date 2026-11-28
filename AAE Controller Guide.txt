@@ -1,0 +1,683 @@
+==============================================================================
+A.A.E. - CONTROLLER GUIDE (COUCH AND CABINET MODE)
+Operating the emulator end-to-end from a gamepad, arcade stick or spinner
+==============================================================================
+
+This document covers every button, stick and combo needed to run A.A.E. from
+the couch or from an arcade cabinet, with no keyboard in reach. It covers
+Xbox pads, other gamepads (PlayStation, Switch and the like), arcade sticks
+and encoders, and spinners, trackballs and mice for the analog games.
+
+It also states plainly which functions CANNOT be reached from a controller,
+so you know before you sit down whether you need a keyboard nearby.
+
+Everything in sections 3 to 7 describes the DEFAULT bindings. Game buttons
+can be rebound in the menu (section 9). The system combos in section 4 are
+fixed and cannot be rebound, but you can add a one-button route to the menu,
+pause and exit if you want one (section 9).
+
+
+------------------------------------------------------------------------------
+1. BEFORE YOU SIT DOWN
+------------------------------------------------------------------------------
+
+  * Plug the controller in before launching or after - it does not matter.
+    Pads are picked up while the emulator runs. An Xbox pad gives a short
+    buzz when it connects.
+
+  * Up to four players. Which controller drives which player is set under
+    INPUT > PLAYERS (section 9). By default player 1 is the first controller
+    in the list, player 2 the second, and so on. On Windows, DirectInput
+    devices (arcade sticks, PlayStation and other pads) are listed before
+    Xbox pads. On Linux, full gamepads come first. If you mix kinds of
+    controller, set P1 CONTROLLER yourself rather than trusting AUTO.
+
+  * The menu, the exit dialog and the game list follow PLAYER 1's controller.
+    The three system combos in section 4 work from ANY connected gamepad.
+
+  * Mouse capture is on at startup and hides the cursor. That is intended.
+    (Turning it off is a keyboard-only key, F9.)
+
+  * First launch shows a one-time credits panel. Any key, or any of the
+    first ten buttons of a controller (A, B, X, Y, LB, RB, Back, Start, and
+    the two stick clicks) dismisses it. The D-pad and the triggers will NOT.
+    It never appears again.
+
+    If a gamepad is connected, a one-time controller help screen follows.
+    Any button closes it. You can open it again from the game list with Y,
+    or from the menu: INPUT tab > CONTROLLER HELP.
+
+
+------------------------------------------------------------------------------
+2. WHAT KIND OF CONTROLLER DO YOU HAVE
+------------------------------------------------------------------------------
+
+A.A.E. sorts every controller into one of three types, and the type decides
+how it behaves. You can see and change the type under INPUT > DEVICES.
+
+  GAMEPAD         Gets the Xbox layout in section 3, the three system combos
+                  in section 4, a dead zone, and the menu shoulder buttons.
+  ARCADE STICK    A digital stick and buttons. No combos; use cabinet mode
+                  (section 5). Buttons are numbered in the device's own
+                  order. No dead zone.
+  ANALOG STICK    Like an arcade stick but with analog axes (for example
+                  the Ultimarc UltraStik).
+
+XBOX PADS (Xbox 360, One, Series, and third-party XInput pads)
+  On Windows these are read through XInput: up to four, hot-pluggable. They
+  show up by name as XBOX CONTROLLER (or XINPUT PAD n when Windows does not
+  report the model). Pads of the same model share their settings. On Linux
+  an Xbox pad is an ordinary gamepad (see LINUX AND STEAMOS below).
+
+OTHER GAMEPADS
+  PlayStation pads on Windows (DualShock 4, DualSense, DualSense Edge) are
+  remapped to the Xbox layout: Cross = A, Circle = B, Square = X,
+  Triangle = Y, L1/R1 = LB/RB, Create or Share = Back, Options = Start,
+  L3/R3 = the stick clicks, L2/R2 = the triggers. The PS, touchpad and mute
+  buttons are not used.
+
+  Other pads (Windows DirectInput, and Linux) are mapped to the same layout
+  using the community controller database that ships with A.A.E. If a pad is
+  not in it, you can add a mapping line to a file called gamecontrollerdb.txt
+  next to aae.ini (or drop in a newer copy of the database). On Linux, pads
+  that are not in the database are mapped automatically where possible.
+
+  A device that gets this mapping counts as a GAMEPAD. One that does not is
+  treated as a raw stick (see below).
+
+LINUX AND STEAMOS
+  Pads are read directly from the system, not through SDL. Under Steam in
+  Game Mode, Steam presents its own virtual pad and A.A.E. hides the physical
+  pad Steam has taken over, so one pad is one player, not two. If A.A.E. is
+  started outside Steam (Desktop Mode), the physical pad is used and Steam's
+  virtual pad is kept out of the way. Keyboards and mice are never mistaken
+  for pads. A gaming keyboard or mouse that still shows up as a fake pad can
+  be hidden with joystick_ignore in the [input] section of aae.ini
+  (vvvv:pppp, vvvv:*, or name=text). That setting also works for
+  DirectInput devices on Windows.
+
+  Steam Input has a dead zone of its own and it adds to A.A.E.'s. If a stick
+  feels dead in the middle, set one of the two to zero.
+
+ARCADE STICKS AND ENCODERS
+  Anything that is not recognised as a gamepad is a raw stick: its buttons
+  are plain buttons 1, 2, 3 and so on, and a hat switch works as a stick. It
+  is never given the Xbox combos, so a cabinet's high-numbered buttons can
+  not trigger the menu or exit by accident. The Ultimarc A-PAC is recognised
+  as an arcade encoder and the UltraStik as an analog stick on sight; any
+  other device that was sorted wrongly can be corrected under
+  INPUT > DEVICES (turn ADVANCED on, then TYPE).
+
+  Section 5 covers how to run the emulator from such a stick.
+
+  If your encoder is in KEYBOARD mode, A.A.E. sees a keyboard, not a stick:
+  use the keyboard keys (Tab opens the menu, P pauses, Esc backs out).
+
+SPINNERS, TRACKBALLS AND MICE
+  These show up as mice. Section 10 covers them.
+
+
+------------------------------------------------------------------------------
+3. THE DEFAULT BUTTON MAP (GAMEPADS)
+------------------------------------------------------------------------------
+
+The left stick and the D-pad are the same input. The D-pad overrides the
+stick when pressed, so use whichever you prefer.
+
+  PHYSICAL             IN A GAME              IN THE MENU
+  -------------------  ---------------------  ---------------------------
+  Left stick / D-pad   Joystick, player 1     Navigate
+  A                    Button 1               Select / change
+  B                    Button 2               Back / close
+  X                    Button 3               -
+  Y                    Button 4               -
+  LB / RB              Buttons 5 / 6          Previous / next tab
+  Back                 1 PLAYER START (7)     -
+  Start                2 PLAYER START (8)     -
+  LS (click)           COIN 2 (button 9)      -
+  RS (click)           COIN 1 (button 10)     -
+  Right stick          Fire stick in the      -
+                       twin-stick games
+                       (Black Widow, Robotron
+                       and others)
+  D-pad as buttons     Buttons 11-14          -
+  LT / RT              Buttons 15 / 16        -
+
+The two you will reach for constantly:
+
+  RS click  = INSERT COIN
+  Back      = START (1 player)
+
+That is the whole arcade coin-up sequence: click the right stick to drop a
+credit, press Back to start.
+
+On every controller the menu footer calls the two main buttons BTN1 and
+BTN2. On a gamepad those are A and B. On an arcade stick they are buttons 1
+and 2.
+
+Buttons 11 to 16 (the D-pad and the two triggers) are not used by any game
+by default, but they can be bound to anything (section 9). A trigger counts
+as pressed once it passes a threshold (12 percent of its travel by default).
+Buttons go up to 32 on devices that have that many.
+
+
+------------------------------------------------------------------------------
+4. SYSTEM COMBOS - THE THREE YOU MUST MEMORIZE (GAMEPADS)
+------------------------------------------------------------------------------
+
+These three combos control the emulator itself. They are held combinations,
+not sequences - press and hold both buttons together.
+
+  LS + Start   OPEN / CLOSE THE MENU
+  LS + Back    BACK OUT / RETURN TO THE GAME LIST / EXIT
+  Start + Back PAUSE / UNPAUSE
+
+Notes on how they behave:
+
+  * A combo fires ONCE, when both buttons have been held together for two
+    consecutive checks. It does not repeat while held. Release both buttons
+    fully before using it again.
+
+  * They work from any connected gamepad, and only on GAMEPAD-type
+    devices. Arcade sticks and encoders never fire them (see section 5).
+
+  * Names are the Xbox ones. On a PlayStation pad, Back is Create (or
+    Share) and Start is Options. The stick clicks are L3 and R3.
+
+  * IMPORTANT SIDE EFFECT: the buttons in a combo are also coin and start
+    buttons. Start + Back is both 1P START and 2P START. LS + Start is
+    COIN 2 plus 2P START. LS + Back is COIN 2 plus 1P START. The game can
+    register them. If you are sitting on an attract screen with credits in,
+    pausing may also start a game. Coin up and start first, then pause.
+
+  * Opening the menu pauses the game and the sound. Closing the menu resumes
+    it, unless you had paused the game yourself before opening it.
+
+  * Start + Back (pause) does nothing while the menu is open. The QUICK tab
+    has a PAUSE GAME row for that.
+
+If you would rather have one button for the menu, pause or exit, you can bind
+a single pad button to each of them. See "MENU AND SYSTEM" in section 9. This
+works on any controller, including arcade sticks.
+
+
+------------------------------------------------------------------------------
+5. CABINET MODE - START 1 AS A SHIFT KEY
+------------------------------------------------------------------------------
+
+An arcade panel has no spare buttons for the menu, pause or exit, so START 1
+can act as a shift key (the way the Ultimarc I-PAC does):
+
+  Start 1 + stick RIGHT     OPEN / CLOSE THE MENU
+  Start 1 + stick DOWN      PAUSE / UNPAUSE
+  Start 1 + Start 2         BACK OUT / RETURN TO THE GAME LIST / EXIT
+
+Start 1 and Start 2 are whichever buttons are bound to 1 PLAYER START and
+2 PLAYERS START (see section 9). The stick is player 1's stick.
+
+How it behaves:
+
+  * Hold Start 1 first, then push the stick or press Start 2. A stick that
+    was already being held when you pressed Start 1 does not count.
+
+  * Right wins over down: a diagonal push opens the menu and does not also
+    pause.
+
+  * A plain tap of Start 1 still starts a game. The game is given the press
+    when you let go, as a short press, provided you did not use the shift.
+
+  * While Start 1 is held, the game does not see Start 2 or player 1's stick.
+
+SWITCHING IT ON: INPUT > PLAYERS > CABINET CONTROLS (the last row):
+
+  AUTO            On when player 1's controller is not a gamepad. A real
+                  gamepad keeps its Xbox combos. This is the default.
+  SOFTWARE SHIFT  On for any controller. Use it for an encoder that presents
+                  itself as an Xbox pad. It also turns the gamepad combos
+                  OFF for the controllers of players 1 and 2, so that
+                  Start 1 + Start 2 always means "back" and never "pause".
+  OFF             No shift layer.
+
+Cabinet mode uses controller buttons only. An encoder in keyboard mode uses
+the keyboard keys instead.
+
+In the menu on a cabinet:
+
+  * Button 1 selects, button 2 goes back (and closes the menu from the top).
+  * The shoulder-button tab keys are for gamepads only, because on an
+    encoder buttons 5 and 6 are ordinary play buttons. Instead, push UP past
+    the first row to reach the tab bar, then LEFT / RIGHT to change tab, and
+    DOWN to go back into the list.
+  * The QUICK and GAME tabs have EXIT GAME (EXIT AAE on the game list) and
+    PAUSE GAME rows, so a cabinet can leave without any chord.
+
+
+------------------------------------------------------------------------------
+6. THE GAME LIST
+------------------------------------------------------------------------------
+
+This is the list you land on at startup. Three looks are available, chosen
+under QUICK > FRONTEND STYLE: CLASSIC, WHEEL (a curved rail with a detail
+pane) and DECK (a framed panel with tabs). The controls are the same in all
+three, apart from what button 2 steps through.
+
+  Stick / D-pad UP or DOWN      Move through the list (repeats if held)
+  Stick / D-pad LEFT or RIGHT   Jump to the previous / next letter group
+                                (one jump per push)
+  A  (button 1)                 Launch the highlighted game
+  B  (button 2)                 Next list: ALL GAMES, FAVOURITES, RECENTLY
+                                PLAYED (empty lists are skipped). In DECK it
+                                steps to the next tab instead (ALL GAMES,
+                                FAVOURITES, RECENT, then the makers).
+  X  (button 3)                 Mark / unmark the game as a favourite
+  Y  (button 4)                 Open the controller help screen
+  LS + Start                    Open the menu
+  LS + Back                     Exit A.A.E. (see section 11)
+
+The letter jump is the fast way across a long list: flick left or right to
+hop from the A's to the B's to the C's, then use up/down to pick the title.
+Sideways does nothing while you are scrolling up or down, so a stick that
+leans a little will not throw the list.
+
+These controls are the same inputs as P1 Up/Down/Left/Right and P1 Button 1
+to 4, so rebinding those (ALL GAMES) changes the list too.
+
+If up/down and left/right feel backwards on your panel, set
+flip_gui_controls=1 in aae.ini under [main]. Then left/right moves through
+the list and up/down jumps letter groups.
+
+
+------------------------------------------------------------------------------
+7. IN A GAME
+------------------------------------------------------------------------------
+
+  RS (click)     Insert coin 1
+  LS (click)     Insert coin 2
+  Back           1 player start
+  Start          2 player start
+  Left stick     Move
+  D-pad          Move (identical to the stick)
+  A / B / X / Y  Buttons 1 / 2 / 3 / 4
+  LB / RB        Buttons 5 / 6
+  Right stick    Second stick of twin-stick games
+
+  Start + Back   Pause / unpause
+  LS + Start     Open the menu (DIP switches, video, sound, controls)
+  LS + Back      Return to the game list, or exit - see section 11
+
+Most classic arcade games use one or two buttons, so A and B cover nearly
+everything. Games with more buttons follow the order above.
+
+Buttons 7 to 10 are also coin and start by default. A game that wants more
+than six buttons can be given other buttons on the controller (the D-pad
+buttons 11 to 14 and triggers 15 and 16) under INPUT > CONTROLS.
+
+4-way games (Jr. Pac-Man and others): a gamepad thumbstick or an analog
+stick acts like a 4-way stick with a restrictor plate. It gives one
+direction at a time, the one you push hardest, so left, right, up and down
+are easy to hit. The D-pad, keys, arcade encoders and 8-way games are not
+affected. It can be turned off (section 9, 4-WAY GATE).
+
+In the twin-stick games, when player 1 uses a gamepad, the second (fire)
+stick is that gamepad's own right thumbstick. If player 1 uses an arcade
+stick, the second stick is read from the second controller instead.
+
+
+------------------------------------------------------------------------------
+8. THE MENU
+------------------------------------------------------------------------------
+
+Open it with LS + Start (or Start 1 + right on a cabinet, or a pad button you
+have bound to Open Menu). It always opens on the QUICK tab with the cursor on
+the tab bar, so a first push left or right changes tab rather than a value.
+
+TABS
+
+  QUICK    Volume, the main picture settings for the kind of game running,
+           the artwork switches, PAUSE GAME, RETURN TO GAME and EXIT GAME.
+           (On the game list: CLOSE MENU and EXIT AAE.)
+  VIDEO    Display, fullscreen, renderer and related settings.
+  VECTOR   Beam settings for vector games. Called MONITOR for raster games,
+           where it holds the screen-effect settings instead.
+  SOUND    Volume and audio options.
+  INPUT    Your controllers (section 9).
+  GAME     DIP SWITCHES, RESET GAME, EXIT GAME. Only shown while a game is
+           running.
+
+HOW TO MOVE
+
+  Stick / D-pad UP or DOWN      Move between rows. Up from the first row
+                                goes to the tab bar; down from the last row
+                                wraps to the first.
+  Stick / D-pad LEFT or RIGHT   Change the highlighted row's value. On the
+                                tab bar it changes tab.
+  LB / RB                       Previous / next tab (gamepads only, from
+                                the top level of a tab, not inside a page)
+  A                             Select, enter a page, or step an option
+  B                             Back one level. At the top level of a tab,
+                                B closes the menu.
+  LS + Back                     Same as B
+  LS + Start                    Close the menu outright from any level
+
+The footer line always names what the two buttons do on the row you are on.
+Rows that open another page are marked >> at the right edge. Each row shows a
+THIS GAME or ALL GAMES tag where that matters. Greyed rows cannot be used
+right now, and the footer says why.
+
+There is a short delay (about 6 frames) after the menu opens before it
+accepts navigation. This stops the stick deflection from the combo from
+immediately scrolling the list. If your first nudge seems ignored, nudge
+again.
+
+Start is deliberately NOT a select button inside the menu. It is reserved for
+the LS + Start combo, so that reaching for the combo cannot accidentally
+confirm whatever row is highlighted. Use A to confirm.
+
+TUNING THE PICTURE BY EYE
+
+  Change a beam, glow or screen-effect value and the menu folds down to a
+  strip along the bottom, so you see the game at full brightness. A paused
+  vector game is redrawn so the change shows on the still picture. Left /
+  right changes the value, up / down steps to the previous or next picture
+  setting, and A or B puts the full menu back. Four seconds without a change
+  also brings it back.
+
+Settings are saved when you leave a page, and only when something changed.
+
+
+------------------------------------------------------------------------------
+9. THE INPUT TAB
+------------------------------------------------------------------------------
+
+The INPUT tab has these rows:
+
+  CONTROLS          Every button and key binding.
+  DEVICES           How each controller, stick, spinner and mouse behaves.
+  PLAYERS           Which device each player uses.
+  ADVANCED          OFF or ON. Shows or hides the expert rows below.
+                    Hidden settings keep working; nothing changes until
+                    you change a setting.
+  CONTROLLER HELP   Opens the controller help screen.
+
+9.1 CONTROLS
+
+Two switches at the top choose what you are looking at:
+
+  FOR     MENU AND SYSTEM, ALL GAMES, or the running game. (You get ALL GAMES
+          from the game list, and the running game when one is running.)
+  SHOW    PAD BUTTONS or KEYBOARD.
+
+Under them is the list of bindings. Press A on a row and a small box offers
+REBIND, CLEAR and RESTORE DEFAULT (up / down to choose, A to do it, B to
+cancel the box). Moving left or right on a binding row does nothing, so a
+slightly off-axis push can not wipe a binding. RESET THESE CONTROLS at the
+bottom puts the whole list back to its defaults (press A twice).
+
+REBINDING A PAD BUTTON: the screen says PRESS A BUTTON OR PUSH THE STICK and
+counts down from 5. Press the new button, or push the stick for a direction.
+Any button up to 32 can be used, including the D-pad (buttons 11 to 14) and
+the two triggers (buttons 15 and 16). B can be bound too. A button that is
+still held down from choosing the row is ignored until you let go.
+
+WHAT IF YOU CHANGE YOUR MIND: there is no pad button that cancels a rebind,
+because every pad button is a legal choice. Just wait: the capture gives up
+by itself after 5 seconds and nothing changes. (Esc on a keyboard cancels at
+once.)
+
+REBINDING A KEY (SHOW = KEYBOARD): it waits for a keyboard key. Without a
+keyboard nothing can satisfy it, but it also gives up after 5 seconds, so
+you are never stuck there.
+
+If another input of the same game already uses a button, the row says
+(SHARED) and one press will do both.
+
+MENU AND SYSTEM: with SHOW = PAD BUTTONS, this list has three rows: Pause,
+Cancel / Exit and Open Menu. They start with no pad button. Binding one pad
+button to each gives you a one-press route to pause, back out and the menu.
+They work on any controller, including arcade sticks. (With SHOW = KEYBOARD
+the whole hotkey list is there.)
+
+ALL GAMES: coins, starts, and the player 1 to 4 sticks and buttons.
+
+THE RUNNING GAME: its own inputs. Each analog control of the game (paddle,
+dial, trackball, analog stick) is one row that opens its own screen with
+SENSITIVITY, REVERSE, its two direction bindings, KEY SPEED and, for a
+paddle, STICK MODE. With ADVANCED on it also has STICK AXIS, CENTRE SPEED
+and SPINNER 1:1 (section 10).
+
+9.2 DEVICES
+
+Lists every connected controller and every mouse, with the players using it
+(for example P1). Press A to open one.
+
+A controller's screen starts with FOR (ALL GAMES, or the running game),
+then:
+
+  DEAD ZONE     How far you must push before it counts. The default is 10
+                percent on a gamepad and none on arcade sticks. If a worn
+                stick drifts, raise it here. With FOR set to the running
+                game, one game can have its own dead zone.
+  CALIBRATE     Teaches A.A.E. the centre and range of each axis (below).
+  -- LIVE --    A live readout: raw and shaped values of every stick axis
+                and trigger, the buttons you are holding, and the D-pad.
+                Handy for finding a drifting stick or a dead button.
+
+Directions on a gamepad count at 25 percent of stick travel, and at 50
+percent on arcade sticks and encoders (the digital threshold).
+
+With ADVANCED on, the screen also has an ADVANCED section: TYPE (AUTO,
+GAMEPAD, ARCADE, ANALOG STICK), SATURATION, DIGITAL THRESHOLD, HYSTERESIS,
+TRIGGER THRESHOLD, DEAD ZONE SHAPE (CIRCLE or CROSS), CURVE, ANTI DEAD ZONE,
+SMOOTHING, INVERT and SWAP X AND Y, RESET CALIBRATION and RESET THIS DEVICE.
+Also on the DEVICES list with ADVANCED on: DEFAULTS rows for gamepads, arcade
+sticks and analog sticks, and 4-WAY GATE (on by default).
+
+Rows that cannot be changed in the current position are greyed with the
+reason: ALL GAMES ONLY while FOR is on a game, NOT AVAILABLE for a device
+A.A.E. cannot tell apart from others. Xbox pads of one model share one set of
+settings. The screen always opens on FOR = ALL GAMES.
+
+CALIBRATE runs on its own screen, one instruction at a time:
+
+  1. LET GO OF THE STICK - a short countdown.
+  2. MOVE STICK TO ALL EDGES (or MOVE EVERY CONTROL FULLY) - sweep the stick
+     around its full travel, and the triggers, while the live values show.
+  3. Press A (button 1 on an arcade stick) to finish. Pressing before the
+     stick has moved is refused. B cancels. Other buttons are ignored.
+     It also cancels itself after 90 seconds.
+
+When it finishes, it may suggest a dead zone; press A on that row to accept.
+
+Mice, spinners and trackballs have their own screen with SPEED, COUNTS PER
+TURN and a live readout (section 10).
+
+9.3 PLAYERS
+
+One block per player, P1 to P4:
+
+  Pn CONTROLLER     NONE, AUTO, or a named device (JOY 1: ...). AUTO shows
+                    which device it picked, for example AUTO (JOY 1:
+                    G-PAC Controller *). A * means it is connected.
+  Pn SPINNER/MOUSE  NONE, AUTO (ALL MICE), or one named mouse. A * after a
+                    mouse name means that device has sent input: move or
+                    spin it and the * appears, so you can tell which is
+                    which.
+  Pn KEYBOARD       NONE, AUTO (ALL KEYBOARDS), or one named keyboard.
+
+Left / right changes the choice. A named device is remembered by its identity
+and not by its position in the list, so the assignment survives unplugging,
+replugging and reboots. If it is not attached the row says so, and that
+player gets no input until it returns. Coin and start follow player 1's
+devices, and the menu keys work from any keyboard.
+
+Last on the page: CABINET CONTROLS (section 5).
+
+9.4 CONTROLLER HELP
+
+Closes the menu and shows the controller help screen. Any button closes it.
+
+
+------------------------------------------------------------------------------
+10. SPINNERS, TRACKBALLS AND ANALOG GAMES
+------------------------------------------------------------------------------
+
+Tempest, Warlords, trackball games, the yoke games (Star Wars, Red Baron)
+and others were built around a spinner, dial, paddle, trackball or analog
+stick. They play from a gamepad, and play best from the real thing.
+
+FROM A GAMEPAD OR ANALOG STICK
+  * Paddle games (Warlords and similar) follow the stick's position: a
+    centred stick sits mid-range like a real pot. STICK MODE on the control's
+    screen can switch this to SPEED.
+  * Dials and trackballs move at a speed set by how far you push.
+  * Analog sticks and yokes read the stick proportionally. Star Wars, The
+    Empire Strikes Back and Red Baron hold a centred stick centred.
+  * The D-pad and keys give fixed-rate steps. KEY SPEED on the control's
+    screen sets the rate.
+  * Some self-centring analog sticks (Aztarac) have CENTRE SPEED, shown with
+    ADVANCED on.
+  * With ADVANCED on, STICK AXIS binds any stick axis or trigger to a control
+    (not triggers, for an analog stick): press A, then move the axis you
+    want. B cancels, and it gives up by itself after 5 seconds.
+
+WITH A SPINNER, TRACKBALL OR MOUSE
+  1. Plug it in. It is listed under INPUT > DEVICES. On PLAYERS, the
+     SPINNER/MOUSE row reads AUTO (ALL MICE) when every mouse is merged into
+     one. Pick a named mouse for a player to give that player one specific
+     spinner or trackball.
+  2. Open it on DEVICES: SPEED (10 to 400 percent) scales its movement.
+     Settings only apply to a mouse that a player uses.
+  3. For a true 1:1 spinner on the Tempest family (Tempest and the games
+     that share its board; other games are not covered yet): open the
+     spinner on DEVICES,
+     select COUNTS PER TURN, turn the spinner ONE full turn, and press the
+     spinner's own button (left mouse button) to finish. Pressing before it
+     has turned is refused. B on player 1's pad cancels it, and it cancels
+     itself after 90 seconds. Then, with ADVANCED on, open the game's dial
+     (INPUT > CONTROLS, FOR the game) and turn SPINNER 1:1 on. One turn of
+     your spinner equals one turn of the original knob, and SENSITIVITY on
+     that screen trims it. The SPINNER 1:1 row says why it is not usable if
+     it is not: NO GAME FIGURE, ASSIGN A MOUSE or LEARN SPINNER.
+
+The mouse and the pad can be used together. You can reach every one of these
+screens from the pad.
+
+
+------------------------------------------------------------------------------
+11. GETTING OUT - WHAT LS + BACK DOES
+------------------------------------------------------------------------------
+
+LS + Back (or Start 1 + Start 2 on a cabinet, or a pad button you have bound
+to Cancel / Exit) is context-sensitive. It backs out one layer at a time:
+
+  In a submenu          Return to the parent page
+  At the top menu       Close the menu
+  Playing a game that
+    you launched from
+    the game list       Return to the game list (immediate, no prompt)
+  On the game list      Exit A.A.E. - with a YES/NO confirmation
+
+The menu rows EXIT GAME and EXIT AAE do the same as that last step, so no
+chord is needed from the menu.
+
+The confirmation dialog is fully controller-operable. It follows player 1's
+controller:
+
+  Stick / D-pad LEFT or RIGHT   Toggle between YES and NO
+  A  or  Start                  Confirm the highlighted choice
+  LS + Back                     Dismiss the dialog, do not exit
+
+YES is highlighted by default, so A twice from the game list quits.
+
+Start works as a confirm here (unlike in the menu) because the dialog
+consumes all input while it is up. With cabinet mode on, only button 1
+confirms, because Start 2 is still held down when the dialog appears from
+Start 1 + Start 2, and would answer YES at once.
+
+If you want the emulator to quit instantly with no prompt, set
+confirm_exit=0 in aae.ini under [main].
+
+
+------------------------------------------------------------------------------
+12. MULTIPLAYER
+------------------------------------------------------------------------------
+
+Up to four controllers are supported. By default controller N drives player
+N with no setup, so plug in a second controller and player 2 works. Each
+player's controller has the same layout as section 3, including the right
+stick for twin-stick games.
+
+Coin and start buttons are shared, not per pad. By default they all sit on
+player 1's controller: RS click is COIN 1, LS click is COIN 2, Back is 1P
+START and Start is 2P START. Players 3 and 4 have no coin or start button by
+default; bind them under INPUT > CONTROLS > ALL GAMES.
+
+If the automatic assignment picks the wrong controller for a player,
+override it under INPUT > PLAYERS. The system combos fire from any connected
+gamepad, but the menu and the dialogs are always driven by player 1.
+
+If players use different kinds of controller (a stick and an Xbox pad), set
+the assignment by hand.
+
+
+------------------------------------------------------------------------------
+13. WHAT YOU CANNOT DO FROM A CONTROLLER
+------------------------------------------------------------------------------
+
+Be aware of these before you settle in. These are keyboard-only:
+
+  F9     Toggle mouse capture
+  F10    Toggle speed throttle
+  F11    Toggle the FPS display
+  F12    Take a screenshot
+
+None of these has a controller binding, and the menu has no row for them.
+The only system hotkeys a pad button can be given are Open Menu, Pause and
+Cancel / Exit.
+
+Also keyboard-only:
+
+  * Rebinding a KEYBOARD key (SHOW = KEYBOARD) needs a key to press. From
+    a controller it just times out after 5 seconds with nothing changed.
+  * Esc to cancel a rebind at once. A controller waits out the 5 seconds
+    instead.
+
+Reachable from a controller: fullscreen (VIDEO tab > FULLSCREEN), reset of
+the running game (GAME tab > RESET GAME, press A twice), pause (QUICK tab >
+PAUSE GAME, or a bound button), DIP switches (GAME tab) and every analog
+setting.
+
+
+------------------------------------------------------------------------------
+14. QUICK REFERENCE CARD
+------------------------------------------------------------------------------
+
+GAMEPAD
+
+  COIN                 RS click (COIN 2: LS click)
+  START 1P / 2P        Back / Start
+  FIRE                 A  (then B, X, Y, LB, RB)
+  MOVE                 Left stick or D-pad
+
+  MENU                 LS + Start
+  PAUSE                Start + Back
+  BACK / EXIT          LS + Back
+
+  Game list: Up/Down = move, Left/Right = jump A-Z, A = launch,
+             B = next list, X = favourite, Y = help.
+
+  Menu: Up/Down = row, Left/Right = value (or tab on the tab bar),
+        A = select, B = back, LB / RB = previous / next tab.
+
+  Quit dialog: Left/Right = YES/NO, A = confirm (YES is preselected).
+
+ARCADE CABINET (Start 1 as shift)
+
+  MENU                 Start 1 + stick right
+  PAUSE                Start 1 + stick down
+  BACK / EXIT          Start 1 + Start 2
+
+  Menu: button 1 = select, button 2 = back, push up past the top row to
+        reach the tabs.
+
+==============================================================================

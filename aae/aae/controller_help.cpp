@@ -106,10 +106,11 @@ struct Row { const char* text; float my; rgb_t color; };
 const Row kRows[] = {
 	{"-- HOLD TOGETHER --",              235, HELP_CYAN},
 	{"LS CLICK + START ... MENU",        260, HELP_YELLOW},
-	{"LS CLICK + BACK .... EXIT GAME",   282, HELP_YELLOW},
+	{"LS CLICK + BACK .... BACK / EXIT", 282, HELP_YELLOW},
 	{"START + BACK ....... PAUSE",       304, HELP_YELLOW},
 	{"-- IN THE GAME LIST --",           336, HELP_CYAN},
-	{"A = PLAY    B = MENU    Y = THIS SCREEN", 360, HELP_YELLOW},
+	{"A = PLAY    B = NEXT LIST",        360, HELP_YELLOW},
+	{"X = FAVOURITE    Y = THIS SCREEN", 382, HELP_YELLOW},
 };
 
 // ---------------------------------------------------------------------------

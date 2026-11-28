@@ -356,7 +356,7 @@ at the top of this page. On **Linux** your user may need to be in the `input` gr
 
 - [AAE Command Line Options.txt](AAE%20Command%20Line%20Options.txt)
 - [AAE Configuration Options.txt](AAE%20Configuration%20Options.txt)
-- [AAE Xbox Controller Guide.txt](AAE%20Xbox%20Controller%20Guide.txt)
+- [AAE Controller Guide.txt](AAE%20Controller%20Guide.txt)
 - [RENDERING_TUNING.md](RENDERING_TUNING.md) — the graphics knobs and what they do
 - [CHANGELOG.txt](CHANGELOG.txt) — the complete revival diary
 - [Build Notes.txt](Build%20Notes.txt) · [Windows 7 build.txt](Windows%207%20build.txt)

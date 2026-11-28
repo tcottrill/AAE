@@ -23,32 +23,127 @@
   RENDERING
   ---------------------------------------------------------------------------
 
-  prescale              float     1.0       Render scale factor.
+  renderer              string    vulkan    Graphics backend: vulkan or opengl.
+                                            If Vulkan cannot start, AAE falls
+                                            back to OpenGL.  VIDEO tab >
+                                            RENDERER; applies at the next
+                                            launch.  Global only.
+  prescale              float     1.0       Render scale factor (1 to 5; any
+                                            other value is rejected at start).
   vid_rotate            int       1         Enable video rotation support.
-  anisfilter            int       0         Anisotropic filtering (0 = off).
+  anisfilter            int       0         Anisotropic filtering (0 = off, or
+                                            2, 4, 8, 16; other values are
+                                            rejected at start).
   colordepth            int       32        Color depth in bits per pixel.
   doublebuffer          int       1         Double buffering (1 = on).
   force_vsync           int       0         Force vertical sync (1 = on).
-  raster_effect         string    NONE      Raster shader effect name.
+  game_aspect           string    AUTO      Display aspect override: AUTO (the
+                                            game's natural aspect), 4:3, 3:4,
+                                            5:4, 16:9 or 9:16.  VIDEO tab >
+                                            GAME ASPECT; applies at once.
+                                            Ignored while -aspect or
+                                            [window] use_aspect forces one.
+  raster_effect         string    NONE      Raster screen effect: NONE, or the
+                                            name of a texture overlay (for
+                                            example scanlines.png).  Set from
+                                            MONITOR tab > SCREEN EFFECT
+                                            (color raster games).  On the
+                                            Raspberry Pi 5 the default is
+                                            scanlines.png.
+  vk_validation         int       0         Vulkan only: 1 = enable the Vulkan
+                                            validation layer (diagnostic).
+  vk_ssaa               int       1         Vulkan only: beam buffer size for
+                                            vector games.  1 = 1024x1024,
+                                            2 = 2048x2048 (smoother, much
+                                            heavier).  Other values are
+                                            rejected at start.  Read at
+                                            launch.
+  vk_profile            int       0         Vulkan only: 1 = GPU timing
+                                            profiler (diagnostic).  Read at
+                                            launch.
+  dvg_engine            string    mame      Asteroids family and Omega Race
+                                            only: which digital vector
+                                            generator engine runs the game,
+                                            mame (the MAME 0.111 port) or
+                                            vecsim (the older simulator; uses
+                                            video_vecsim.ini for its screen
+                                            rectangles).  VIDEO tab > DVG
+                                            ENGINE, saved to the game's own
+                                            ini; applies at the next launch of
+                                            that game.
 
   VECTOR RENDERING
   ---------------------------------------------------------------------------
 
   m_line                int       20        Vector line thickness multiplier
-                                            (x 0.1 = linewidth).
+                                            (x 0.1 = linewidth).  VECTOR tab
+                                            > BEAM WIDTH (10 to 70).
   m_point               int       16        Vector point size multiplier
                                             (x 0.1 = pointsize).
   linewidth             float     2.0       Vector line width (overwritten by
                                             m_line * 0.1 after loading).
   pointsize             float     1.6       Vector point size (overwritten by
                                             m_point * 0.1 after loading).
-  vectorglow            int       5         Vector glow intensity.
-  vectortrail           int       1         Vector phosphor trail (1 = on).
+  vectorglow            int       5         Vector glow intensity (0 to 25).
+                                            VECTOR tab > VECTOR GLOW.
+  vectortrail           int       1         Vector phosphor trail: 0 = none,
+                                            1 = little, 2 = more, 3 = max.
+                                            VECTOR tab > PHOSPHOR TRAIL.
+  glow_filter           int       0         Glow blur: 0 = classic, 1 = pyramid.
+                                            VECTOR tab > GLOW FILTER.
+  glow2_gain            float     10.0      Pyramid glow strength (0 to 30).
+  glow2_spread          float     1.0       Pyramid glow spread (0.2 to 3).
+  glow2_tail            float     0.6       Pyramid glow tail (0 to 2).
+  glow2_core            float     1.0       Pyramid glow core (0 to 2).
+                                            The four glow2 keys only matter
+                                            with glow_filter=1; on the
+                                            Raspberry Pi 5 their defaults are
+                                            halved (5.0, 0.5, 0.3, 0.5).  VECTOR
+                                            tab > GLOW2 GAIN / SPREAD / TAIL /
+                                            CORE.
+  line_smoothing        float     1.0       Beam edge smoothing (0.4 to 2.0).
+                                            VECTOR tab > BEAM SMOOTHING.
+  corner_strength       float     0.85      Beam corner size (0.3 to 2.5).
+                                            VECTOR tab > BEAM CORNERSIZE.
+  shots_textured        int       1         1 = textured vector shots, 0 =
+                                            procedural.  Only changes the
+                                            Asteroids family.  VECTOR tab >
+                                            VECTOR SHOTS.
   starwars_fuzz         int       1         Star Wars only: bloom / white-out
                                             the Death Star explosion the way
                                             a real monitor does (1 = on).
                                             Press F7 in-game to fire the
                                             explosion on demand.
+  starwars_yoke_cal     int       1         Star Wars / Empire Strikes Back:
+                                            hold the game's yoke calibration
+                                            so a centred stick is the centre
+                                            of the screen. 0 = the game's own
+                                            self-calibration (drifts left
+                                            until the stick is held against
+                                            both stops).
+  redbaron_pot_cal      int       1         Red Baron: hold the game's stick
+                                            calibration so a centred stick
+                                            flies straight. 0 = the game's
+                                            own self-calibration (rolls until
+                                            the stick has been held against
+                                            both stops).
+  display_sync          string    lock60    Asteroids, Asteroids Deluxe,
+                                            Tempest, Vector Breakout, Quantum,
+                                            Black Widow, Gravitar, Space Duel
+                                            and Lunar Battle only: lock60 or
+                                            board.
+                                            These boards draw 61.5 pictures a
+                                            second. lock60 slows the whole
+                                            board (CPU, POKEYs, vector
+                                            generator) by 2.5% so the picture
+                                            never skips on a 60 Hz display;
+                                            sound is 2.5% lower in pitch.
+                                            board runs the real clocks; the
+                                            picture skips about once every 40
+                                            frames on a fixed 60 Hz display.
+                                            Read when the game starts. Also
+                                            VIDEO tab > DISPLAY SYNC, which
+                                            saves it to the game's own ini.
   drawzero              int       0         Draw zero-intensity vectors.
   explode_point_size    int       12        Point size for explosion effects.
   fire_point_size       int       12        Point size for fire/shot effects.
@@ -57,38 +152,83 @@
   ---------------------------------------------------------------------------
 
   bezel                 int       1         Enable bezel artwork (1 = on).
+                                            VIDEO tab > BEZEL ART.
   artwork               int       0         Enable backdrop artwork (1 = on).
+                                            VIDEO tab > BACKDROP.
   artcrop               int       0         Crop artwork to screen area.
+                                            VIDEO tab > CROP BEZEL (needs a
+                                            bezel).
   overlay               int       0         Enable color overlay gel.
+                                            VIDEO tab > OVERLAY.
   translucent           int       0         Translucent rendering mode.
+
+  HDR  (Vulkan renderer only)
+  ---------------------------------------------------------------------------
+
+  hdr                   string    off       HDR10 output: off, auto or on.
+                                            Any other value means off.  VIDEO
+                                            tab > HDR (NEXT LAUNCH); applies
+                                            at the next launch.  The menu
+                                            rows below are greyed unless the
+                                            display is actually in HDR (HDR
+                                            STATUS shows ACTIVE).
+  hdr_paper_white       float     150.0     Brightness of white in nits (80 to
+                                            500).  Also lifts raster games and
+                                            the menu.  VIDEO tab > HDR PAPER
+                                            WHITE.
+  hdr_beam_peak         float     1000.0    Brightest vector beam in nits (200
+                                            to 4000; capped to what the display
+                                            reports and never below paper
+                                            white).  VIDEO tab > HDR BEAM
+                                            PEAK.
+  hdr_beam_curve        float     2.0       How quickly beams rise toward the
+                                            peak (0.5 to 16).  Higher keeps
+                                            dim beams at their normal level
+                                            and only the strongest reach the
+                                            peak.  VIDEO tab > HDR BEAM CURVE.
+  hdr_shot_boost        float     1.5       Brightness multiplier for the hot
+                                            core of shots (1.0 to 4.0).
+                                            VIDEO tab > HDR SHOT BOOST.
+                                            VIDEO tab > HDR RESET TO DEFAULTS
+                                            puts all five back.
 
   COLOR / IMAGE
   ---------------------------------------------------------------------------
 
-  gamma                 int       127       Gamma correction (0-255).
+  gamma                 int       127       Gamma correction (0-255).  Stored
+                                            only; the menu rows for gamma,
+                                            brightness and contrast are
+                                            switched off.
   bright                int       127       Brightness (0-255).
   contrast              int       127       Contrast (0-255).
-  gain                  int       1         Color gain / intensity boost.
+  gain                  int       1         Vector monitor gain (-127 to 127).
+                                            VECTOR tab > MONITOR GAIN.
   snappng               int       1         Save screenshots as PNG (1 = on).
 
   AUDIO
   ---------------------------------------------------------------------------
 
-  samplerate            int       22050     Audio sample rate in Hz.
-  mainvol               int       220       Master volume (0-255).
+  samplerate            int       48000     Audio sample rate in Hz.
+  mainvol               int       220       Master volume (0-255).  SOUND tab >
+                                            MAIN VOLUME.
   samplevol             int       255       Game sample volume (0-255). Scales
                                             recorded sound effects on top of
-                                            each driver's own levels.
+                                            each driver's own levels.  SOUND
+                                            tab > SAMPLE VOLUME.
   pokeyvol              int       255       Sound-chip volume (0-255). Scales
                                             every emulated chip stream (POKEY,
                                             AY8910, SN76477, Namco, DAC, TMS5220).
-                                            Shown as CHIP VOLUME in the menu.
+                                            SOUND tab > CHIP VOLUME.
                                             Per-game balance is built into the
                                             driver; these knobs sit on top.
   noisevol              int       50        Background noise volume (0-255).
-  psnoise               int       0         Power-supply noise effect.
-  hvnoise               int       0         High-voltage noise effect.
-  pshiss                int       0         Power-supply hiss effect.
+                                            SOUND tab > AMBIENT VOLUME.
+  psnoise               int       0         Power-supply noise effect.  SOUND
+                                            tab > PS NOISE.
+  hvnoise               int       0         High-voltage noise effect.  SOUND
+                                            tab > HV CHATTER.
+  pshiss                int       0         Power-supply hiss effect.  SOUND
+                                            tab > PS HISS.
   audio_force_resample  int       0         Force audio resampling (1 = on).
   audio_filter          string    light     Output "cabinet tone" filter on the final mix: off,
                                             light or warm.  Softens harsh
@@ -96,14 +236,14 @@
                                             light = 20 Hz DC block + 12 kHz
                                             low-pass.  warm = DC block + 7 kHz
                                             low-pass.  Global setting; LIVE: the
-                                            Sound menu AUDIO FILTER changes it
+                                            SOUND tab > AUDIO FILTER changes it
                                             immediately and is saved here.
   audio_output          string    auto      Where the sound goes: auto, soundbar,
                                             surround (also "5.1") or stereo.
                                             Global device setting: read from
                                             aae.ini only (a per-game ini cannot
-                                            change it), also set by the Sound
-                                            menu's OUTPUT MODE.  Applies at the
+                                            change it), also set by SOUND
+                                            tab > OUTPUT MODE.  Applies at the
                                             next game start.  This is stereo/PCM
                                             processing, NOT Dolby/DTS bitstream
                                             passthrough.
@@ -139,9 +279,9 @@
                                               Headphones, are left untouched).
                                             Not "auto": audio_output takes
                                             precedence over speakers and
-                                            hdmi_passthrough.  systemlog.txt has
+                                            hdmi_passthrough.  aae_log.txt has
                                             one line saying which mode was
-                                            chosen and why; the Sound menu shows
+                                            chosen and why; the SOUND tab shows
                                             it as ACTIVE.
   speakers              int       0         Output layout request: 0 = follow
                                             the device, 2 = stereo, 6 = 5.1.
@@ -175,17 +315,26 @@
                                             off / 0 disables it (discrete
                                             per-speaker upmix).  Overridden by
                                             audio_output unless that is auto.
-                                            systemlog.txt says which was chosen
+                                            aae_log.txt says which was chosen
                                             and why.
 
   DISPLAY / WINDOW  (legacy keys, see also [window] section)
   ---------------------------------------------------------------------------
 
-  screenw               int       1024      Window width in pixels.
-  screenh               int       768       Window height in pixels.
-  widescreen            int       0         Widescreen mode hint.
-  windowed              int       -         Legacy fullscreen toggle.
-                                            Prefer [window] fullscreen.
+  screenw               int       0         Window width in pixels.  0 (with
+  screenh               int       0         screenh) = AUTO: the largest window
+                                            of the right aspect that fits the
+                                            monitor.  Both must be above 0 for
+                                            an exact size.  The only window
+                                            size keys.  VIDEO tab > RESOLUTION
+                                            (AUTO, 1024x768, 1152x864,
+                                            1280x1024, 1600x1200, 1920x1080);
+                                            applies at the next launch.
+  widescreen            int       0         OpenGL renderer: picture aspect
+                                            0 = 4:3, 1 = 16:9, 2 = 16:10.
+  windowed              int       -         Legacy: 1 = windowed, 0 =
+                                            fullscreen.  Only read when
+                                            [window] fullscreen is absent.
   display               string    auto      Linux only: which window backend
                                             to use.  auto = native Wayland on
                                             a Wayland desktop, X11 under
@@ -194,7 +343,7 @@
                                             wayland and x11 force one.  If
                                             Wayland cannot start, AAE falls
                                             back to X11 and says why in
-                                            systemlog.txt.  The -wayland and
+                                            aae_log.txt.  The -wayland and
                                             -x11 command-line switches
                                             override it for one launch.
 
@@ -207,21 +356,118 @@
   SYSTEM / PERFORMANCE
   ---------------------------------------------------------------------------
 
-  priority              int       1         Raise process priority (1 = on).
+  priority              int       1         Process priority: 0 = low, 1 =
+                                            normal, 2 = above normal, 3 =
+                                            high, 4 = realtime.  VIDEO tab >
+                                            PRIORITY.
   boostThread           int       1         Boost main thread priority.
   confirm_exit          int       1         Show exit confirmation dialog.
   kbleds                int       1         Keyboard LED control (1 = on).
-  starting_monitor      int       1         Starting monitor (1-based).
+                                            VIDEO tab > KB LEDS.
+  led_service           int       1         Windows: 0 = never start the
+                                            keyboard LED service.  Set 0 on a
+                                            cabinet with a keyboard-style
+                                            encoder (for example an I-PAC) if
+                                            LED control upsets the keyboard.
+  starting_monitor      int       1         Starting monitor (1-based; 1 =
+                                            primary).  The -monitor command-
+                                            line switch overrides it.
+  starting_monitor_id   string    (empty)   Windows: stable monitor device id.
+                                            When that monitor is connected it
+                                            wins over starting_monitor.  The
+                                            ids are listed as "Monitor list"
+                                            lines in aae_log.txt.
+  first_run             int       1         1 = show the first-run notice at
+                                            the next start.  AAE sets it to 0
+                                            once it has been shown.
+  controller_help_shown int       0         0 = show the controller guide
+                                            once, when a gamepad is connected;
+                                            AAE sets it to 1 when it is
+                                            dismissed.  INPUT tab >
+                                            CONTROLLER HELP opens it any time.
   flip_gui_controls     int       0         Swap up/down with right/left controls for panels with no joystick.
-  gui_vector_only       int       0         List only vector games in the GUI
-                                            game browser, hiding the raster
-                                            ones (1 = on).  Hides them from
-                                            the browser only: launching a
-                                            raster game by name on the command
-                                            line still works, and
-                                            -listallgames still lists every
-                                            game.  Global only - not
-                                            overridable per game.
+  gui_style             string    classic   Which game-list screen the frontend
+                                            shows:
+                                              classic   the original centred
+                                                        list with the two ships
+                                              wheel     names on a curved rail,
+                                                        with a detail pane and
+                                                        a letter rail
+                                              deck      one framed panel: tabs
+                                                        across the top, the
+                                                        list with a scrollbar,
+                                                        preview and details
+                                            Also FRONTEND STYLE in the menu
+                                            (QUICK tab in the frontend, VIDEO
+                                            tab anywhere); it changes at once.
+                                            Favourites, recently played and
+                                            play counts are shared by all of
+                                            them and kept in frontend.cfg.
+
+  video_path            string    (empty)   Folder of preview video clips for
+                                            the frontend's WHEEL style.  A
+                                            game's clip is <driver name>.mp4,
+                                            looked for in this folder, then
+                                            under a first-letter subfolder
+                                            (A/asteroid.mp4), then under that
+                                            letter twice (A/A/asteroid.mp4).
+                                            Clips play silently and loop.
+                                            Needs FFmpeg: on Windows the 7.1
+                                            DLLs beside aae.exe, on Linux the
+                                            system's FFmpeg libraries.  Empty
+                                            (the default) means the folder
+                                            frontend/videos beside the
+                                            executable.
+
+  snap_path             string    (empty)   Folder of still snapshots,
+                                            <driver name>.png (or .jpg), found
+                                            the same way as video_path.  Needs
+                                            nothing extra.  Empty (the
+                                            default) means the folder
+                                            frontend/snaps beside the
+                                            executable.
+
+                                            What a game shows, first found:
+                                            its own clip, its own snapshot,
+                                            its parent set's clip, its
+                                            parent's snapshot.  So a clone's
+                                            own picture always wins, and a
+                                            clone with no files of its own
+                                            shows its parent's.
+
+  history_path          string    (empty)   Path to MAME's history.xml (from
+                                            arcade-history.com).  The WHEEL
+                                            style shows each game's year,
+                                            maker and the opening of its
+                                            description from it; a clone with
+                                            no entry uses its parent's.  The
+                                            file is read once in the
+                                            background and never changed.
+                                            Empty (the default) means
+                                            history/history.xml beside the
+                                            executable.
+
+  gui_filter            string    none      Which games the frontend lists:
+                                              none        every game
+                                              vector      vector games only
+                                              vector_bw   vector and B/W
+                                                          raster games
+                                            FRONTEND FILTER in the menu; it
+                                            changes at once.  Affects the
+                                            frontend's list only: launching a
+                                            game by name on the command line
+                                            still works, and -listallgames
+                                            still lists every game.  Global
+                                            only.
+
+  gui_hide_clones       int       0         1 = leave clone sets out of the
+                                            frontend's list, whatever
+                                            gui_filter is.  HIDE CLONES in the
+                                            menu.  Global only.
+
+  gui_vector_only       int       0         Older form of gui_filter=vector.
+                                            Only read when gui_filter is not
+                                            in the ini.
   showinfo              int       0         Show readme info on game start.
   hack                  int       0         Enable game-specific hacks.
 
@@ -247,6 +493,75 @@
 
 
 ================================================================================
+  aae.ini  -  [monitormono] and [monitorcolor] sections
+================================================================================
+
+  MONO MONITOR  (black-and-white raster games)
+  ---------------------------------------------------------------------------
+
+  [monitormono].  MONITOR tab (raster games; in the frontend, VECTOR
+  tab > MONO MONITOR SETUP).  Saved globally from the frontend, or to the
+  game's own ini while a game runs.  Values outside the range are clamped.
+
+  mono_enable           int       1         Mono CRT effect (1 = on; default
+                                            0 on the Raspberry Pi 5).  MONO
+                                            EFFECT.
+  mono_tint             int       0         Phosphor color: 0 = P4 white,
+                                            1 = P1 green, 2 = P3 amber.
+                                            MONITOR COLOR.
+  mono_blur_h           float     0.8       Horizontal beam blur (0 to 2.5).
+                                            BEAM BLUR HORIZ.
+  mono_blur_v           float     0.35      Vertical beam blur (0 to 1).
+                                            BEAM BLUR VERT.
+  mono_halation         float     0.15      Glow around bright areas (0 to 1).
+                                            HALATION.
+  mono_halation_radius  float     4.0       Halation reach (1 to 16).
+                                            HALATION RADIUS.
+  mono_scanline         float     0.0       Scanline ripple (0 to 1).
+                                            SCANLINE RIPPLE.
+  mono_contrast         float     1.0       Beam contrast (1 to 3).  BEAM
+                                            CONTRAST.
+  mono_brightness       float     0.0       Black level lift (0 to 0.25).
+                                            BLACK LEVEL LIFT.
+
+  COLOR MONITOR  (color raster games, and color vector games)
+  ---------------------------------------------------------------------------
+
+  [monitorcolor].  MONITOR tab (color raster games; in the frontend,
+  VECTOR tab > COLOR MONITOR SETUP; in a color vector game, VECTOR tab >
+  COLOR MASK OPTIONS).  Saved like [monitormono].  Color vector games start
+  with color_enable=0 whatever aae.ini says; only color_enable in the game's
+  own ini turns it on for them.  Values outside the range are clamped.
+
+  color_enable          int       1         0 = off, 1 = color CRT shader,
+                                            2 = 6100 soft phosphor.  Chosen
+                                            with SCREEN EFFECT (which also
+                                            sets raster_effect).
+  color_mask_type       int       1         0 = aperture grille, 1 = slot mask,
+                                            2 = dot triad.  SHADOW MASK TYPE.
+  color_mask_strength   float     0.10      Mask visibility (0 to 1).  MASK
+                                            STRENGTH.
+  color_mask_scale      float     2.0       Mask size (1 to 6).  MASK SIZE.
+  color_scanline        float     0.10      Scanline strength (0 to 1).
+                                            SCANLINE STRENGTH.
+  color_blur_h          float     0.25      Horizontal beam blur (0 to 2.5).
+                                            BEAM BLUR HORIZ.
+  color_blur_v          float     0.10      Vertical beam blur (0 to 1).
+                                            BEAM BLUR VERT.
+  color_converge        float     0.05      Convergence error (0 to 2).
+                                            CONVERGENCE ERROR.
+  color_halation        float     0.06      Glow around bright areas (0 to 1).
+                                            HALATION.
+  color_halation_radius float     4.0       Halation reach (1 to 16).
+                                            HALATION RADIUS.
+  color_contrast        float     1.15      Beam contrast (1 to 3).  BEAM
+                                            CONTRAST.
+  color_brightness      float     0.0       Black level lift (0 to 0.25).
+                                            BLACK LEVEL LIFT.
+  color_saturation      float     1.0       Saturation (0 to 2).  SATURATION.
+
+
+================================================================================
   aae.ini  -  [directory] section
 ================================================================================
 
@@ -267,16 +582,16 @@
 ================================================================================
 
   These keys control window creation and are loaded early by winmain.cpp
-  before the emulator core initialises.  They take priority over the
-  legacy [main] keys (screenw, screenh, windowed) when present.
+  before the emulator core initialises.  [window] fullscreen takes priority
+  over the legacy [main] windowed key when present.  The window size is set
+  only by [main] screenw / screenh (see above); [window] width and height
+  are no longer read.
 
   fullscreen            int       -1        Fullscreen mode (1 = fullscreen,
                                             0 = windowed).  Falls back to
-                                            [main] windowed if absent.
-  width                 int       -1        Window width.  Falls back to
-                                            [main] screenw if absent.
-  height                int       -1        Window height.  Falls back to
-                                            [main] screenh if absent.
+                                            [main] windowed if absent (then
+                                            windowed).  VIDEO tab >
+                                            FULLSCREEN, saved here.
   center                int       1         Center window on monitor.
   use_aspect            int       0         Enable aspect-ratio-corrected
                                             window sizing (1 = on).
@@ -285,6 +600,301 @@
   disable_rounded_corners  bool   false     Disable Win11 rounded corners.
   dpi_aware             bool      true      DPI-aware window scaling.
   cursor_clip           bool      true      Clip cursor to game window.
+                                            Windows only; on Linux the cursor
+                                            is always captured at start.
+
+
+================================================================================
+  aae.ini  -  [input] section
+================================================================================
+
+  joystick_ignore       string    (empty)   Comma-separated list of controllers
+                                            AAE must never use.  Token forms:
+                                              vvvv:pppp     USB vendor:product,
+                                                            hex (046d:c21d)
+                                              vvvv:*        every product of
+                                                            that vendor
+                                              name=<text>   case-insensitive
+                                                            part of the device
+                                                            name
+                                            Spaces around a token are ignored;
+                                            a malformed token is skipped.
+                                            Example:
+                                              joystick_ignore=1532:*, name=macro pad
+                                            Linux/SteamOS: AAE logs every
+                                            controller as it is found
+                                            ("gamepad N connected: <name>
+                                            [vvvv:pppp]"); copy the id or name
+                                            from aae_log.txt.  Windows: applies
+                                            to DirectInput devices only (XInput
+                                            pads cannot be listed).
+
+  cabinet_controls      string    auto      Start 1 as a shift key, for control
+                                            panels with no spare buttons.  While
+                                            Start 1 is held:
+                                              stick right   open / close the menu
+                                              stick down    pause
+                                              Start 2       back, then exit
+                                            A Start 1 press that is released
+                                            without one of those reaches the
+                                            game on release.  Values:
+                                              auto      on when Player 1's device
+                                                        is not a gamepad (an
+                                                        arcade encoder in
+                                                        joystick mode)
+                                              software  always on; the gamepad
+                                                        chords are ignored on the
+                                                        Player 1 and Player 2
+                                                        devices.  For encoders
+                                                        that appear as an Xbox
+                                                        controller.
+                                              off       never on
+                                              apac      reserved for the Ultimarc
+                                                        A-PAC; not implemented,
+                                                        behaves as off
+                                            "Start 1" and "Start 2" are the
+                                            joystick buttons bound to those
+                                            inputs in INPUT > CONTROLS (PAD
+                                            BUTTONS).  Also set from
+                                            INPUT > PLAYERS (CABINET CONTROLS).
+
+  PLAYER ASSIGNMENT  (INPUT tab > PLAYERS; written when you leave that
+  screen, so there is normally no need to edit these by hand).  N is the
+  player, 1 to 4.
+  joy_playerN           int       -1        Which joystick player N uses.
+                                            -1 = automatic (stick N is player
+                                            N).  P<N> CONTROLLER.
+  joy_playerN_id        string    (empty)   Stable id of the joystick chosen
+                                            for player N; wins over the
+                                            number.
+  kbd_playerN           int       -1        Which keyboard player N uses.
+                                            -1 = the shared system keyboard.
+                                            P<N> KEYBOARD.
+  kbd_playerN_path      string    (empty)   Device path of the chosen
+                                            keyboard; wins over the number.
+  mouse_player1         int       -1        Which mouse, spinner or trackball
+  mouse_player2..4      int       -2        player N uses.  Player 1: -1 =
+                                            the merged system mouse.  Players
+                                            2 to 4: -2 = none.  P<N>
+                                            SPINNER/MOUSE.
+  mouse_playerN_path    string    (empty)   Device path of the chosen mouse;
+                                            wins over the number.
+
+  STICK SETTINGS (integer percent, 0..100; a missing key uses its default;
+  also set from INPUT > DEVICES, with ADVANCED on: DEFAULTS: GAMEPADS /
+  ARCADE STICKS / ANALOG STICKS).  Gamepads, arcade sticks/encoders and
+  analog sticks have separate sets.  Gamepads (and every pad AAE recognises as one) use a
+  round dead zone; arcade sticks and encoders (WinMM devices, flight sticks)
+  use a dead zone per axis.  The digital threshold is measured on the
+  physical travel of the stick, before the dead zone.
+  stick_deadzone_pad        int   10        Gamepad dead zone (round).
+                                            A 0% dead zone on a gamepad makes a Position
+                                            paddle treat stick jitter as movement (keys and
+                                            mouse are then ignored for it); keep a small one.
+  stick_saturation_pad      int   100       Gamepad: travel at which the
+                                            output reaches full.
+  stick_threshold_pad       int   25        Gamepad: travel at which a
+                                            direction counts as pressed.
+  stick_deadzone_arcade     int   0         Arcade stick / encoder dead zone
+                                            (per axis).
+  stick_saturation_arcade   int   100       Arcade: travel for full output.
+  stick_threshold_arcade    int   50        Arcade: travel for a direction.
+  stick_deadzone_analog     int   0         Analog stick (for example the
+                                            Ultimarc UltraStik) dead zone,
+                                            per axis.
+  stick_saturation_analog   int   100       Analog stick: travel for full
+                                            output.
+  stick_threshold_analog    int   50        Analog stick: travel for a
+                                            direction.
+  input_advanced            int   0         1 shows the expert rows: the
+                                            DEFAULTS screens and 4-WAY GATE
+                                            on INPUT > DEVICES, the ADVANCED
+                                            section of each joystick screen,
+                                            and STICK AXIS, CENTRE SPEED and
+                                            SPINNER 1:1 on an analog control's
+                                            screen.  The switch is ADVANCED on
+                                            the INPUT tab.  Hidden settings
+                                            keep applying.
+  stick_4way_gate           int   1         1 = in 4-way games an analog stick
+                                            (gamepad thumbstick or analog
+                                            arcade stick) gives one direction
+                                            at a time, the one pushed hardest.
+                                            0 = off. The switch is 4-WAY GATE
+                                            on INPUT > DEVICES (ADVANCED on).
+  linux_axis_fuzz           str   clear     Linux only.  clear = when a gamepad
+                                            or analog stick connects, AAE turns
+                                            off the kernel's own smoothing
+                                            (fuzz) of its sticks and triggers
+                                            so the stick follows your hand
+                                            more closely, most noticeable on
+                                            Bluetooth Xbox pads.  AAE puts the
+                                            kernel's value back when the pad
+                                            disconnects or AAE exits.  keep =
+                                            leave the kernel's setting alone.
+  stick_hysteresis_pad      int   (stick_hysteresis, else 0)
+  stick_hysteresis_arcade   int   (stick_hysteresis, else 0)
+  stick_hysteresis_analog   int   (stick_hysteresis, else 0)
+                                            How far below the threshold a
+                                            direction must fall to release,
+                                            for each type of stick.  A missing
+                                            key uses the older stick_hysteresis
+                                            value.
+  trigger_threshold_pad     int   (trigger_threshold, else 12)
+                                            Pad triggers (L2/R2) used as a
+                                            button: pull needed to press.  A
+                                            missing key uses the older
+                                            trigger_threshold value.
+  stick_hysteresis          int   0         Older single value.  Still read
+  trigger_threshold         int   12        when the keys above are missing,
+                                            and written equal to the gamepad
+                                            values so an older build sees them.
+                                            All of these are set on the
+                                            DEFAULTS screens (HYSTERESIS,
+                                            TRIGGER THRESHOLD).
+  STICK MODE / STICK AXIS are saved per game with the game's controls (the
+  analog rows of its input list), not in aae.ini.  AUTO plays a paddle with a
+  gamepad in Position mode: the stick sets where the paddle sits, linearly
+  over the paddle's whole range, and centred is the middle of that range
+  (Warlords 0x74), like a real pot.  Other analog controls follow the
+  stick's speed.
+  The joystick screen shows raw and shaped values live.  Steam Input's own
+  dead zone adds to AAE's; set one of them to zero.
+
+  PER-DEVICE SETTINGS (INPUT > DEVICES, input_devices.ini).  INPUT > DEVICES
+  lists every connected joystick and mouse with the player using it (P1,
+  P3 ...); each opens one screen.  Every joystick has a type: GAMEPAD, ARCADE
+  or ANALOG STICK.  The type decides which stick_*_pad / _arcade / _analog
+  set above applies to it.  AAE picks the type in this order: your choice on
+  the joystick's screen (TYPE, ADVANCED on), a built-in list (Ultimarc A-PAC
+  = arcade, Ultimarc UltraStik Player 1 = analog stick), the gamepad
+  database, otherwise arcade.  Nothing changes in how any game plays until
+  you change a setting.
+  The joystick screen starts with FOR (ALL GAMES, or the running game), DEAD
+  ZONE, CALIBRATE and a live readout.  With ADVANCED on (input_advanced=1) it
+  adds a section headed ADVANCED: TYPE (AUTO or a manual choice),
+  SATURATION, DIGITAL THRESHOLD, HYSTERESIS, TRIGGER THRESHOLD (a pad with two
+  analog triggers), DEAD ZONE SHAPE, CURVE, ANTI DEAD ZONE, SMOOTHING (LAG),
+  INVERT / SWAP X-Y, RESET CALIBRATION and RESET THIS DEVICE.
+  With FOR set to the running game, only DEAD ZONE, SATURATION, DIGITAL
+  THRESHOLD and CURVE can differ for that game (for the device's type, in
+  that game only); every other row is greyed and reads ALL GAMES ONLY (switch
+  FOR to ALL GAMES to change it).  The screen always opens on ALL GAMES.
+  Setting a value equal to the all-games value removes the game's own key.
+  Devices with no stable identity (WinMM devices, Linux devices known only by
+  an event node, and an Xbox / XInput pad whose model Windows does not report)
+  have no settings of their own: their screen changes every device of that
+  type (the other rows are greyed and read NOT AVAILABLE).
+  An Xbox / XInput pad whose model Windows reports (vendor and product id) is
+  shown by name and its section in input_devices.ini is
+  [device XINPUT:vvvv:pppp] (lower-case hex, e.g. XINPUT:045e:0b13): every pad
+  of that model shares one entry.  Player assignment still uses XINPUT:n.
+  Later wins, field by field: type defaults, then the device, then the game.
+  With ADVANCED on, INPUT > DEVICES also has DEFAULTS: GAMEPADS, ARCADE STICKS
+  and ANALOG STICKS: DEAD ZONE, SATURATION, DIGITAL THRESHOLD, HYSTERESIS and
+  (gamepads) TRIGGER THRESHOLD for every device of that type without its own
+  settings, and RESET THESE DEFAULTS.
+
+  CALIBRATE (joystick screen, FOR = ALL GAMES).  Let go of the stick for 1.5
+  seconds, move it to every stop, then press a button.  AAE learns the centre
+  and the range of each axis (and the range of the triggers), then offers a
+  dead zone just above the rest jitter it measured.  Calibration needs a
+  device with a stable identity (an Xbox / XInput pad has one when Windows
+  reports its model).  With ADVANCED on
+  the screen also has INVERT X, INVERT Y and SWAP X-Y (and the same for the
+  second stick) and RESET CALIBRATION.
+  Also with ADVANCED on:
+    DEAD ZONE SHAPE   CIRCLE or CROSS.  CIRCLE measures the push of both
+                      axes together (the default for gamepads); CROSS
+                      treats each axis on its own (the default for arcade
+                      and analog sticks).
+    CURVE             LINEAR (the default), RELAXED 1.5, AGGRESSIVE 0.7, or
+                      any value from 0.5 to 3.0.  Above 1.0 softens small
+                      movements, below 1.0 sharpens them.  Applied after the
+                      dead zone and saturation.  Digital direction flags are
+                      not curved.
+    ANTI DEAD ZONE    0 to 50 percent (default 0).  Skips the game's own
+                      dead zone: any push starts at this much output.
+    SMOOTHING (LAG)   OFF (the default), 5, 10, 20 or 40 ms.  SMOOTHING ADDS
+                      LAG: the stick follows your hand a little late.  Leave
+                      it off for games that need fast reactions.
+  A game's CURVE is set the same way (FOR = the running game, ADVANCED on),
+  for that device's type in that game only.
+  INPUT > DEVICES lists each mouse (always, whatever ADVANCED says).  Spinners
+  and trackballs are mouse devices.  Each mouse has a screen with SPEED, 10 to
+  400 percent (default 100; called SENSITIVITY in earlier builds), applied
+  only while that mouse is assigned to a player on INPUT > PLAYERS (P1
+  SPINNER/MOUSE and so on).  The screen also has COUNTS PER TURN: press it,
+  turn the spinner one full turn, then press a button on it; the count is
+  saved.  A live readout shows the movement and buttons, and RESET THIS DEVICE
+  puts the speed and the count back.
+  Each analog control of the running game has its own screen: INPUT >
+  CONTROLS with FOR set to the game, then the control's row (paddle, dial,
+  trackball, analog stick).  It has SENSITIVITY, REVERSE, the control's two
+  direction bindings (for the SHOW setting), KEY SPEED and, for a paddle,
+  STICK MODE.  With ADVANCED on it adds STICK AXIS, and CENTRE SPEED for
+  self-centring analog sticks (Aztarac): DEFAULT, or 1 to 32, and SPINNER 1:1
+  for a dial (Tempest: 72 counts per turn on the original knob).  With a
+  learned spinner assigned to the player, one turn of the spinner then equals
+  one turn of the original knob; the control's Sensitivity trims it.  Off by
+  default, saved in the game's cfg with STICK MODE and STICK AXIS; a build
+  older than this one that saves that cfg drops them.
+
+  input_devices.ini lives beside aae.ini and is created only when something
+  is changed.  It can be edited by hand; a missing key means the default, and
+  later builds add keys which this build keeps when it saves.
+
+    [device <id>]       one per joystick (the id is in aae_log.txt on the
+                        "Input device" line)
+      name=             the device name, for reading only
+      class=            gamepad | arcade | analog (absent = automatic; the
+                        TYPE row)
+      settings=         custom (absent = the type's defaults; the menu sets
+                        it when you change a value on the screen)
+      deadzone=         integer percent, 0..100
+      saturation=       integer percent
+      threshold=        integer percent (DIGITAL THRESHOLD)
+      hysteresis=       integer percent, 0..100 (absent = the type's value)
+      trigger_threshold=  integer percent, 1..100: pull needed to press a
+                        trigger as a button (absent = the type's value)
+      cal.<stick>.<axis>=   min,centre,max  learned by CALIBRATE (0..1 sticks,
+                        axes 0 and 1), as raw values from -1 to 1
+      trigcal.<n>=      min,max  learned range of trigger n (0 or 1), 0..1
+      invert.<stick>.<axis>=1   invert that axis
+      swap_xy.<stick>=1         swap X and Y of that stick
+      shape=            circle | cross
+      curve=            0.5 to 3.0 (1.0 = linear)
+      anti_deadzone=    0 to 50, percent
+      smoothing_ms=     0, 5, 10, 20 or 40
+    [game <driver name> <gamepad|arcade|analog>]
+      deadzone=         integer percent
+      saturation=       integer percent
+      threshold=        integer percent
+      curve=            0.5 to 3.0
+    [mouse <device path>]
+      name=             the mouse name, for reading only
+      sensitivity=      integer percent, 10 to 400 (default 100; the SPEED row)
+      counts_per_turn=  integer, 16 to 100000: the counts one full turn of
+                        this spinner delivers, learned by COUNTS PER TURN on
+                        its mouse screen (absent = not set; SPINNER 1:1 needs it)
+
+  In a [device] section deadzone, saturation, threshold, hysteresis,
+  trigger_threshold, shape, curve, anti_deadzone and smoothing_ms apply only
+  when settings=custom; class=,
+  cal.*, trigcal.*, invert.* and swap_xy.* always apply.  Calibration and
+  per-device settings need a device with a stable identity.
+
+  PLAYERS workaround (Linux/SteamOS): some gaming keyboards, mice and
+  RGB controllers expose a real "virtual gamepad" that AAE cannot tell from a
+  pad, and it can take JOY 1 so the menu and Player 1 follow the wrong device.
+  AAE already refuses keyboard/mouse-like nodes and numbers real pads (with
+  right stick and triggers) ahead of sticks and encoders, but a peripheral's
+  virtual pad can only be removed with joystick_ignore.  A per-player
+  assignment made in INPUT > PLAYERS (P1 CONTROLLER and so on) always wins over the automatic
+  order.
+
+  Under Steam, AAE also honours SDL_GAMECONTROLLER_IGNORE_DEVICES and
+  SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, so the physical pad Steam has
+  replaced with its own virtual pad is not seen twice.  Nothing to configure.
 
 
 ================================================================================
@@ -302,10 +912,16 @@
   bezel                 artwork             artcrop
   overlay               explode_point_size  fire_point_size
   vectorglow            vectortrail         gain
-  starwars_fuzz
+  starwars_fuzz         starwars_yoke_cal   redbaron_pot_cal
+  display_sync          dvg_engine          game_aspect
   prescale              vid_rotate          anisfilter
   translucent           m_line              m_point
   linewidth             pointsize           raster_effect
+  glow_filter           glow2_gain          glow2_spread
+  glow2_tail            glow2_core          line_smoothing
+  corner_strength       shots_textured      hdr
+  hdr_paper_white       hdr_beam_peak       hdr_beam_curve
+  hdr_shot_boost
 
   AUDIO
   ---------------------------------------------------------------------------
@@ -319,6 +935,13 @@
 
   system_rotation       (per-game cabinet rotation override)
 
+  MONITOR SECTIONS
+  ---------------------------------------------------------------------------
+
+  Every key of the [monitormono] and [monitorcolor] sections (see above) can
+  also be set in a game's ini, under the same section name.  The menu writes
+  them there when a monitor setting is changed while that game runs.
+
 
 ================================================================================
   video.ini  -  Bezel / Artwork Positioning
@@ -326,6 +949,10 @@
 
   Located in the program root folder.  Contains per-game sections
   identified by game name (e.g. [asteroid], [tempest]).
+
+  video_vecsim.ini, beside it, holds the same rectangles for the vecsim DVG
+  engine (dvg_engine=vecsim); a game with no section there uses video.ini.
+  An older install may still have it under the name video2.ini.
 
   Keys are prefixed by the current scale mode:
 
@@ -367,15 +994,21 @@
   directory (see [directory] section above), plus per-game binary cfg
   files keyed by driver name for game-specific overrides.
 
-  To change a binding, open the in-game menu (TAB by default) and pick:
+  To change a binding, open the in-game menu (TAB by default), go to the
+  INPUT tab and pick CONTROLS.  Two switches at the top choose the list:
 
-    KEY CONFIG (GLOBAL)     - All global keyboard bindings, including UI
-                              hotkeys at the top under "--- UI HOTKEYS ---"
-                              and shared game inputs (coins, P1 directions,
-                              etc.) at the bottom.
-    KEY CONFIG (THIS GAME)  - Per-game keyboard binding overrides.
-    JOY CONFIG (GLOBAL)     - Joystick / gamepad button assignments.
-    JOY CONFIG (THIS GAME)  - Per-game joystick overrides.
+    FOR   MENU AND SYSTEM  - the UI hotkeys and pad buttons (Open Menu,
+                             Pause, Cancel / Exit, Reset Machine, menu
+                             navigation ...).
+          ALL GAMES        - shared game inputs (coins, start, P1 directions,
+                             buttons ...), kept in default.cfg.
+          the running game - per-game overrides (only while a game runs).
+    SHOW  PAD BUTTONS      - joystick / gamepad button assignments.
+          KEYBOARD         - keyboard assignments.
+
+  RESET THESE CONTROLS at the bottom restores the default for every binding
+  in the list shown.  A game's analog controls (paddle, dial, trackball,
+  analog stick) are listed as rows that open their own screen.
 
   Note (AAE vs MAME divergence, 2026-05-29): MAME keeps UI hotkeys in a
   separate ui-key configuration system from game inputs.  AAE merges them
@@ -400,9 +1033,15 @@
   - m_line and m_point are the authoritative line/point settings;
     linewidth and pointsize are derived (multiplied by 0.1) after loading.
 
-  - The [window] section keys are the preferred way to configure the
-    window.  Legacy [main] keys (screenw, screenh, windowed) are still
-    read as fallbacks for backward compatibility.
+  - [window] fullscreen is the preferred way to choose fullscreen; the legacy
+    [main] windowed key is only read when it is absent.  The window size is
+    set by [main] screenw / screenh (0 = AUTO); [window] width and height are
+    no longer read.
+
+  - Settings changed in the in-game menu are written to aae.ini, or to the
+    game's own ini\<gamename>.ini while a game runs (picture, sound and
+    vector settings).  From the frontend they are
+    written to aae.ini.
 
   - Bool keys in [window] accept: true/false, 1/0, yes/no.
 

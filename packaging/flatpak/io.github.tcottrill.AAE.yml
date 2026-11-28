@@ -243,7 +243,7 @@ modules:
       # The Xbox guide lives in the repo root and has never been copied into
       # x64/Release, so it is installed from this module rather than aae-data
       # with the other three documents.
-      - install -Dm644 "AAE Xbox Controller Guide.txt" "/app/share/aae/AAE Xbox Controller Guide.txt"
+      - install -Dm644 "AAE Controller Guide.txt" "/app/share/aae/AAE Controller Guide.txt"
       - install -Dm755 packaging/flatpak/aae-launcher.sh /app/bin/aae-launcher.sh
       - install -Dm644 packaging/flatpak/io.github.tcottrill.AAE.desktop
           /app/share/applications/io.github.tcottrill.AAE.desktop
@@ -357,7 +357,7 @@ modules:
       # engine is selected); without it those games fall back to video.ini.
       - install -Dm644 aaedata/video_vecsim.ini /app/share/aae/video_vecsim.ini
       # Shipped documentation, linked beside aae.ini by the launcher so it
-      # sits with the settings it describes. "AAE Xbox Controller Guide.txt"
+      # sits with the settings it describes. "AAE Controller Guide.txt"
       # is NOT here - it exists only in the repo root, so the aae module
       # installs that one.
       - install -Dm644 aaedata/CREDIT.TXT /app/share/aae/CREDIT.TXT

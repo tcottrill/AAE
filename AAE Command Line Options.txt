@@ -9,29 +9,46 @@
   If a game name is given (e.g. "aae asteroid") the game launches directly
   and ESC exits the emulator instead of returning to the GUI.
 
-  All options are case-insensitive.  Both - and / prefixes are accepted.
+  Options start with a dash and are written in lower case as shown below
+  (-disableNC is the one exception).  Option values - a file path, a
+  monitor id - are used exactly as typed.
+
+  Most options are a one-launch override: they win over the matching
+  aae.ini setting for this run only and are never saved back to the ini.
 
 
 --------------------------------------------------------------------------------
   WINDOW / DISPLAY
 --------------------------------------------------------------------------------
 
-  -fullscreen          Force fullscreen mode.
-  -windowed            Force windowed mode.
-  -window              Force windowed mode (alternate form).
-  -nowindow            Force fullscreen mode (alternate form).
+  -fullscreen          Start fullscreen.
+  -windowed            Start in a window.
+  -window              Start in a window (alternate form).
+  -nowindow            Start fullscreen (alternate form).
   -nocenter            Do not center the window on the monitor.
   -aspectwindow        Enable aspect-ratio-corrected window sizing.
   -aspect N:M          Override the display aspect ratio (e.g. -aspect 4:3).
   -width N             Set window width in pixels.
   -height N            Set window height in pixels.
-  -monitor N           Select starting monitor (1-based; 1 = primary).
+  -monitor N           Select the starting monitor by number (1 = primary;
+                       the others are numbered left to right).  Ignores any
+                       starting_monitor_id in aae.ini for this launch.
+  -monitorid ID        Select the starting monitor by its device id, the
+                       same value as starting_monitor_id in aae.ini.  The
+                       id stays the same when Windows renumbers monitors.
 
   -WxH                 Resolution override using a predefined set:
                          -320x240    -512x384    -640x480    -800x600
                          -1024x768   -1152x720   -1152x864   -1280x768
                          -1280x1024  -1600x1200  -1680x1050
                          -1920x1080  -1920x1200
+
+  -renderer NAME       Pick the renderer for this launch: vulkan (the
+                       default) or opengl.  Any other value is an error
+                       (exit code 6).
+
+  On Linux only -fullscreen and -windowed apply; the other window options
+  above are Windows-only.
 
 
 --------------------------------------------------------------------------------
@@ -61,7 +78,8 @@
   -nooverlay           Disable the color overlay layer.
   -prescale N          Override the prescale factor (integer, minimum 1).
 
-                       These overrides survive INI reloads during the session.
+                       These need a game name on the command line, and the
+                       overrides survive INI reloads during the session.
 
 
 --------------------------------------------------------------------------------
@@ -71,6 +89,23 @@
   -clip                Force cursor clipping to the game window.
   -noclip              Disable cursor clipping (cursor can leave the window).
   -disableNC           Disable non-client area (title bar) hit testing.
+
+                       Windows only.  On Linux the pointer is always captured
+                       while a game runs.
+
+
+--------------------------------------------------------------------------------
+  SOUND RECORDING
+--------------------------------------------------------------------------------
+
+  -wavwrite [FILE]     Record the game's sound for the whole session to a
+                       WAV file, like MAME's -wavwrite.  FILE is optional:
+                       the next word is taken as the file name only if it
+                       ends in .wav or contains a / or \.  Without one the
+                       file is <gamename>.wav.  Needs a game name on the
+                       command line.
+
+                       Example:  aae tempest -wavwrite captures\tempest.wav
 
 
 --------------------------------------------------------------------------------
@@ -108,6 +143,22 @@
 
 
 --------------------------------------------------------------------------------
+  FRONTEND LAUNCHES
+--------------------------------------------------------------------------------
+
+  -frontend            Launched by a frontend (e.g. Yamfe). No modal dialogs:
+                       notices go to stderr instead. A game name on the
+                       command line turns this on too.
+
+  Exit codes (MAME meanings): 0 OK, 2 required ROM files missing or
+  unusable, 3 other fatal error, 4 window/graphics/input initialization
+  failed, 5 unknown game, 6 invalid configuration or option value.
+  On failure the cause is written to stderr. Missing optional samples do not
+  fail the launch; they are reported as one "YAMFE_WARNING:" line at exit.
+  Details: docs/frontend-exit-codes.md
+
+
+--------------------------------------------------------------------------------
   EXAMPLES
 --------------------------------------------------------------------------------
 
@@ -116,6 +167,8 @@
   aae -ror                           Launch the GUI rotated 90 degrees CW.
   aae tempest -nobezel -1920x1080    Tempest, no bezel, 1080p resolution.
   aae galaga -aspect 3:4             Galaga with portrait aspect override.
+  aae starwars -renderer opengl      Star Wars on the OpenGL renderer.
+  aae tempest -wavwrite              Tempest, sound recorded to tempest.wav.
   aae -listallgames                  Print all supported games and exit.
   aae asteroid -listroms             List Asteroids ROM files and exit.
   aae bzone -debug -monitor 2        Battlezone in debug mode on monitor 2.
