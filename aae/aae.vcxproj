@@ -257,6 +257,7 @@
     <ClInclude Include="system\input\pad_map.h" />
     <ClInclude Include="system\input\device_names.h" />
     <ClInclude Include="system\input\rawinput_win32.h" />
+    <ClInclude Include="system\input\sys_input.h" />
     <ClInclude Include="system\math\circle.h" />
     <ClInclude Include="system\math\MathUtils.h" />
     <ClInclude Include="system\math\rect2d.h" />
@@ -266,6 +267,8 @@
     <ClInclude Include="system\util\sys_fileio.h" />
     <ClInclude Include="system\util\sys_log.h" />
     <ClInclude Include="system\util\sys_timer.h" />
+    <ClInclude Include="system\util\sys_dialog.h" />
+    <ClInclude Include="system\util\sys_str.h" />
     <ClInclude Include="system\window\framework.h" />
     <ClInclude Include="system\window\sys_window.h" />
     <ClInclude Include="system\window\win32\win32_private.h" />

@@ -101,7 +101,10 @@ uint8_t cpu_i8039::prog_read(uint16_t addr)
 uint8_t cpu_i8039::fetch()
 {
 	uint8_t op = prog_read(reg_PC);
-	reg_PC = (reg_PC + 1) & PROG_MASK;
+	// FIX (Intel MCS-48 User's Manual, program memory map): the PC
+	// incrementer is 11 bits; A11 changes only by JMP/CALL (from DBF) or
+	// RET/RETR, so sequential code wraps 0x7FF->0x000 and 0xFFF->0x800.
+	reg_PC = ((reg_PC + 1) & 0x7FF) | (reg_PC & 0x800);
 	return op;
 }
 
@@ -284,7 +287,7 @@ void cpu_i8039::daa()
 // pending timer interrupt.
 //
 // Counter mode: in MAME-compat mode T1 is sampled from the port once per
-// machine cycle and rising edges bump reg_T (matching the Buffoni/Boris core).
+// machine cycle and falling edges bump reg_T (Intel manual; see FIX below).
 // In native mode the counter is driven by set_T1() falling edges instead.
 // ============================================================================
 
@@ -314,7 +317,9 @@ void cpu_i8039::step_timer(int machine_cycles)
 		for (int i = 0; i < machine_cycles; i++)
 		{
 			uint8_t t1 = io_in(MPORT_T1) & 1;
-			if (t1 && !old_t1_sample) bump_counter();
+			// FIX (Intel MCS-48 User's Manual, event counter): the counter
+			// is incremented on a high-to-low transition of T1 (was 0->1).
+			if (!t1 && old_t1_sample) bump_counter();
 			old_t1_sample = t1;
 		}
 	}
@@ -416,7 +421,19 @@ int cpu_i8039::exec(int cycles)
 		int last_cycles = cycles;
 
 		// ----- Interrupt check at instruction boundary -----
-		service_interrupts();
+		// FIX (Intel MCS-48 User's Manual, interrupts): taking an interrupt
+		// is a 2-cycle CALL to 3/7. service_interrupts() already adds those
+		// cycles to clocktickstotal; charge them to this exec() budget too,
+		// so the returned cycle count and the timer prescaler see them.
+		{
+			int ticks_before = clocktickstotal;
+			service_interrupts();
+			int irq_cycles = clocktickstotal - ticks_before;
+			if (irq_cycles > 0) {
+				clocktickstotal = ticks_before;   // re-added below via 'consumed'
+				cycles -= irq_cycles;
+			}
+		}
 
 		// ----- Fetch -----
 		opcode = fetch();

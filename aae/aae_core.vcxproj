@@ -287,6 +287,8 @@
     <ClInclude Include="aae\input_resolve.h" />
     <ClInclude Include="aae\input_settings.h" />
     <ClInclude Include="aae\inptport.h" />
+    <ClInclude Include="aae\cab_shift.h" />
+    <ClInclude Include="aae\joy_codes.h" />
     <ClInclude Include="system\input\stick_shape.h" />
     <ClInclude Include="system\input\joy_shape_pass.h" />
     <ClInclude Include="system\input\device_class.h" />
@@ -303,6 +305,8 @@
     <ClInclude Include="aae\machine\slapstic.h" />
     <ClInclude Include="aae\machine\starwars_machine.h" />
     <ClInclude Include="aae\memory.h" />
+    <ClInclude Include="aae\machine_clock.h" />
+    <ClInclude Include="aae\timing_probe.h" />
     <ClInclude Include="aae\os_input.h" />
     <ClInclude Include="aae\process_result.h" />
     <ClInclude Include="aae\sndhrdwr\c012294_interface.h" />

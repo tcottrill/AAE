@@ -160,7 +160,8 @@ public:
 	//   - IN A,P1/P2 ANDs the pin read with the output latch (quasi-bidir port).
 	//   - The timer is running at reset (some drivers, e.g. Mario Bros, rely
 	//     on this without an explicit STRT T).
-	//   - Event-counter mode samples T1 from the port and counts rising edges.
+	//   - Event-counter mode samples T1 from the port and counts falling
+	//     (high-to-low) edges, as the Intel manual specifies.
 	void set_mame_compat(bool s) { mame_compat = s; }
 
 	void log_unhandled_rw(bool s) { log_debug_rw = s; }

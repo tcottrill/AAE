@@ -1,7 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Manifest Include="app.manifest" />
+    <Manifest Include="app.manifest">
+      <Filter>Resource Files</Filter>
+    </Manifest>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="system\3rdparty\glew.c">
@@ -462,6 +464,15 @@
     <ClInclude Include="system\util\sys_timer.h">
       <Filter>Source Files\system\util</Filter>
     </ClInclude>
+    <ClInclude Include="system\input\sys_input.h">
+      <Filter>Source Files\system\input</Filter>
+    </ClInclude>
+    <ClInclude Include="system\util\sys_dialog.h">
+      <Filter>Source Files\system\util</Filter>
+    </ClInclude>
+    <ClInclude Include="system\util\sys_str.h">
+      <Filter>Source Files\system\util</Filter>
+    </ClInclude>
     <ClInclude Include="system\audio\audio_backend.h">
       <Filter>Source Files\system\audio</Filter>
     </ClInclude>
@@ -473,8 +484,12 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="appicon.ico" />
-    <Image Include="aae.ico" />
+    <Image Include="appicon.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
+    <Image Include="aae.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="Header Files">
@@ -621,7 +636,9 @@
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
-    <None Include="packages.config" />
+    <None Include="packages.config">
+      <Filter>Resource Files</Filter>
+    </None>
   </ItemGroup>
   <!-- Linux port. Grouped under one top-level "Linux (not built)" folder so the
        whole port is reviewable in one place and is obviously not part of the

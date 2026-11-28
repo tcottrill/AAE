@@ -1,6 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="core">
+      <UniqueIdentifier>{4e8a2d17-6b3c-4f95-8d0e-1a7c5b9f2e36}</UniqueIdentifier>
+    </Filter>
     <Filter Include="cpu_code">
       <UniqueIdentifier>{200a9a8a-5af4-2ae0-c928-dc19b9d003e5}</UniqueIdentifier>
     </Filter>
@@ -25,6 +28,12 @@
     <Filter Include="drivers\vector">
       <UniqueIdentifier>{21a373da-d519-031f-a03a-d558a550f4d8}</UniqueIdentifier>
     </Filter>
+    <Filter Include="input">
+      <UniqueIdentifier>{9c41e7a5-2f68-4d3b-a1c9-5e7b0f3d2a64}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="system">
+      <UniqueIdentifier>{b3d6f1c2-8a4e-4c71-9e25-6f0a1d7c4b98}</UniqueIdentifier>
+    </Filter>
     <Filter Include="system\input">
       <UniqueIdentifier>{4a5c074d-f290-4b49-ab48-638a132fc6fa}</UniqueIdentifier>
     </Filter>
@@ -33,16 +42,36 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="aae\driver_registry.cpp" />
-    <ClCompile Include="aae\game_list.cpp" />
-    <ClCompile Include="aae\inptport.cpp" />
-    <ClCompile Include="aae\machine_state.cpp" />
-    <ClCompile Include="aae\memory.cpp" />
-    <ClCompile Include="aae\joy_codes.cpp" />
-    <ClCompile Include="aae\analog_cfg_block.cpp" />
-    <ClCompile Include="aae\input_resolve.cpp" />
-    <ClCompile Include="aae\input_settings.cpp" />
-    <ClCompile Include="aae\cab_shift.cpp" />
+    <ClCompile Include="aae\driver_registry.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\game_list.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\inptport.cpp">
+      <Filter>input</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\machine_state.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\memory.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\joy_codes.cpp">
+      <Filter>input</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\analog_cfg_block.cpp">
+      <Filter>input</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\input_resolve.cpp">
+      <Filter>input</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\input_settings.cpp">
+      <Filter>input</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\cab_shift.cpp">
+      <Filter>input</Filter>
+    </ClCompile>
     <ClCompile Include="system\input\stick_shape.cpp">
       <Filter>system\input</Filter>
     </ClCompile>
@@ -55,8 +84,12 @@
     <ClCompile Include="system\util\layered_settings.cpp">
       <Filter>system\util</Filter>
     </ClCompile>
-    <ClCompile Include="aae\os_input.cpp" />
-    <ClCompile Include="aae\process_result.cpp" />
+    <ClCompile Include="aae\os_input.cpp">
+      <Filter>input</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\process_result.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
     <ClCompile Include="aae\cpu_code\ccpu.cpp">
       <Filter>cpu_code</Filter>
     </ClCompile>
@@ -366,7 +399,9 @@
     <ClCompile Include="aae\sndhrdwr\segag80snd.cpp">
       <Filter>sndhrdwr</Filter>
     </ClCompile>
-    <ClCompile Include="aae\vidhrdwr\fuzz_state.cpp" />
+    <ClCompile Include="aae\vidhrdwr\fuzz_state.cpp">
+      <Filter>vidhrdwr</Filter>
+    </ClCompile>
     <ClCompile Include="aae\drivers\frogger.cpp">
       <Filter>drivers\raster</Filter>
     </ClCompile>
@@ -387,16 +422,42 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="aae\driver_registry.h" />
-    <ClInclude Include="aae\game_list.h" />
-    <ClInclude Include="aae\analog_map.h" />
-    <ClInclude Include="aae\analog_cfg_block.h" />
-    <ClInclude Include="aae\dial_turns.h" />
-    <ClInclude Include="aae\cal_capture.h" />
-    <ClInclude Include="aae\mouse_scale.h" />
-    <ClInclude Include="aae\input_resolve.h" />
-    <ClInclude Include="aae\input_settings.h" />
-    <ClInclude Include="aae\inptport.h" />
+    <ClInclude Include="aae\driver_registry.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\game_list.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\analog_map.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\analog_cfg_block.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\dial_turns.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\cal_capture.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\mouse_scale.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\input_resolve.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\input_settings.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\inptport.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\cab_shift.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\joy_codes.h">
+      <Filter>input</Filter>
+    </ClInclude>
     <ClInclude Include="system\input\stick_shape.h">
       <Filter>system\input</Filter>
     </ClInclude>
@@ -409,9 +470,21 @@
     <ClInclude Include="system\util\layered_settings.h">
       <Filter>system\util</Filter>
     </ClInclude>
-    <ClInclude Include="aae\memory.h" />
-    <ClInclude Include="aae\os_input.h" />
-    <ClInclude Include="aae\process_result.h" />
+    <ClInclude Include="aae\memory.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\machine_clock.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\timing_probe.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\os_input.h">
+      <Filter>input</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\process_result.h">
+      <Filter>core</Filter>
+    </ClInclude>
     <ClInclude Include="aae\cpu_code\ccpu.h">
       <Filter>cpu_code</Filter>
     </ClInclude>
@@ -685,7 +758,9 @@
     <ClInclude Include="aae\sndhrdwr\segag80snd.h">
       <Filter>sndhrdwr</Filter>
     </ClInclude>
-    <ClInclude Include="aae\vidhrdwr\fuzz_state.h" />
+    <ClInclude Include="aae\vidhrdwr\fuzz_state.h">
+      <Filter>vidhrdwr</Filter>
+    </ClInclude>
     <ClInclude Include="aae\drivers\frogger.h">
       <Filter>drivers\raster</Filter>
     </ClInclude>
