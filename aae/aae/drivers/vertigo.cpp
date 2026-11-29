@@ -398,7 +398,7 @@ int init_vertigo()
 	memset(vertigo_snd_rom, 0, sizeof(vertigo_snd_rom));
 	memset(vertigo_snd_ram, 0, sizeof(vertigo_snd_ram));
 	memcpy(vertigo_snd_rom, memory_region(REGION_CPU2) + 0xe000, sizeof(vertigo_snd_rom));
-	exidy440_sound_init(12979200 / 256); // CVSD FCLK = 50700 Hz (sound E clock / 16)
+	exidy440_sound_init(12979200 / 256, 255); // CVSD FCLK = 50700 Hz (sound E clock / 16); mixer level 0..255
 
 	irq4_time = vertigo_now();
 	irq_state = 7;

@@ -683,7 +683,8 @@ static struct TMS36XXinterface phoenix_tms36xx_interface =
 	MM6221AA,       /* subtype */
 	372,            /* base frequency */
 	{ 0.50, 0, 0, 1.05, 0, 0 },   /* decay times */
-	0.21            /* tune speed */
+	0.21,           /* tune speed */
+	54              /* mixing level 0..255 */
 };
 
 static struct TMS36XXinterface pleiads_tms36xx_interface =
@@ -691,7 +692,8 @@ static struct TMS36XXinterface pleiads_tms36xx_interface =
 	TMS3615,        /* subtype */
 	247,            /* base frequency (one octave below A) */
 	{ 0.33, 0.33, 0, 0.33, 0, 0.33 },   /* decay times */
-	0.0             /* tune speed (not used for TMS3615 single notes) */
+	0.0,            /* tune speed (not used for TMS3615 single notes) */
+	104             /* mixing level 0..255 */
 };
 
 // ============================================================================
@@ -888,10 +890,16 @@ ROM_END
 // init / run / end
 // ============================================================================
 
+// Mixer level of the analog tone + noise stream, 0..255 linear.
+// The TMS36XX melody is a separate stream; its level is the mixing level in
+// the TMS36XX interface structures above.
+static constexpr int PHOENIX_AUDIO_VOLUME = 54;
+static constexpr int PLEIADS_AUDIO_VOLUME = 104;
+
 int init_phoenix(void) {
 	phoenix_vh_start();
 	tms36xx_sh_start(&phoenix_tms36xx_interface);
-	phoenix_audio_sh_start();
+	phoenix_audio_sh_start(PHOENIX_AUDIO_VOLUME);
 	return 0;
 }
 
@@ -911,7 +919,7 @@ void end_phoenix(void) {
 int init_pleiads(void) {
 	phoenix_vh_start();
 	tms36xx_sh_start(&pleiads_tms36xx_interface);
-	pleiads_audio_sh_start();
+	pleiads_audio_sh_start(PLEIADS_AUDIO_VOLUME);
 	pleiads_sod_hooked = false;
 	pleiads_current_melody = -1;
 	pleiads_last_melody_select = -1;
@@ -987,7 +995,7 @@ AAE_DRIVER_BEGIN(drv_pleiads, "pleiads", "Pleiads (Tehkan)")
 AAE_DRIVER_ROM(rom_pleiads)
 AAE_DRIVER_FUNCS(&init_pleiads, &run_pleiads, &end_pleiads)
 AAE_DRIVER_INPUT(input_ports_pleiads)
-AAE_DRIVER_SAMPLES(pleiads_samples, 255)
+AAE_DRIVER_SAMPLES(pleiads_samples, 100)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

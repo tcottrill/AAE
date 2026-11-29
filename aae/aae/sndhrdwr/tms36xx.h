@@ -12,6 +12,7 @@ struct TMS36XXinterface
     int basefreq;           /* base frequency of the chip */
     double decay[6];        /* decay times for the six harmonic notes */
     double speed;           /* tune speed (time between beats) */
+    int mixing_level;       /* mixer volume 0..255 linear; 0 is silent */
 };
 
 /* Core Functions */

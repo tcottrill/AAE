@@ -94,6 +94,7 @@ static UINT8 sound_banks[4];    // ROM bank select per channel
 static sound_channel_data sound_channel[4];
 static int channel_frequency[4];
 static int sound_clock;         // FCLK / sample rate (for reset)
+static int sound_mix_level = 255; // mixer volume 0..255 linear (kept for reset)
 static int samples_per_frame;   // samples produced per video frame (FCLK / fps)
 
 // channels 0,1 are MC3418s (4-bit CVSD); channels 2,3 are MC3417s (3-bit CVSD)
@@ -142,9 +143,11 @@ static void snd_irq(bool asserted)
 // ===========================================================================
 //  Lifecycle
 // ===========================================================================
-void exidy440_sound_init(int clock_hz)
+void exidy440_sound_init(int clock_hz, int volume)
 {
     int i;
+
+    sound_mix_level = volume;
 
     // Idempotent: drop any prior allocations / stream so a re-init can't leak
     // or strand a mixer channel.
@@ -213,6 +216,7 @@ void exidy440_sound_init(int clock_hz)
         // emulation_rate = buffer_len*fps) makes consumption land exactly on the
         // buffer boundary. Vertigo's 50700 Hz divides by 60 exactly (845).
         stream_set_native_rate(g_stream_ch, samples_per_frame * fps);
+        sample_set_volume(g_stream_ch, sound_mix_level);   // clamps to 0..255
     }
     else
     {
@@ -225,7 +229,7 @@ void exidy440_sound_init(int clock_hz)
 
 void exidy440_sound_reset(void)
 {
-    exidy440_sound_init(sound_clock ? sound_clock : 50700);
+    exidy440_sound_init(sound_clock ? sound_clock : 50700, sound_mix_level);
 }
 
 void exidy440_sound_stop(void)

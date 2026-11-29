@@ -4,7 +4,8 @@
 #include "aae_mame_driver.h"
 
 // Lifecycle
-int  phoenix_audio_sh_start(void);
+// volume: mixer level for the analog tone + noise stream, 0..255 linear.
+int  phoenix_audio_sh_start(int volume);
 void phoenix_audio_sh_stop(void);
 void phoenix_audio_sh_update(void);
 

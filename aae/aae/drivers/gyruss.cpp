@@ -168,7 +168,7 @@ static AY8910Config gyruss_ay8910_cfg =
 {
 	5,                 // num_chips
 	14318180 / 8,      // 1.789772 MHz
-	{ 102, 102, 102, 102, 102 },                                   // mixing_level
+	{ 64, 64, 64, 64, 64 },                                   // mixing_level
 	{ nullptr, nullptr, gyruss_portA_r, nullptr, nullptr },    // port_a_read (chip 2 = timer)
 	{ nullptr, nullptr, nullptr, nullptr, nullptr },           // port_b_read
 	{ nullptr, nullptr, nullptr, nullptr, nullptr },           // port_a_write
@@ -178,7 +178,7 @@ static AY8910Config gyruss_ay8910_cfg =
 static struct DACinterface gyruss_dac_interface =
 {
 	1,
-	{ 128 }
+	{ 100 }
 };
 
 // ---------------------------------------------------------------------------

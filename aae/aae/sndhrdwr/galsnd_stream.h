@@ -5,7 +5,7 @@
 // Mono S16, integer FPS. Partial updates supported.
 //
 // Lifecycle:
-//   int  galaxian_sh_start_stream(const MachineSound* msound);
+//   int  galaxian_sh_start_stream(int volume);          // volume 0..255
 //   void galaxian_sh_stop_stream(void);
 //   void galaxian_sh_update_stream(void);
 //   void galaxian_doupdate_stream(void);
@@ -22,10 +22,9 @@
 
 #include <cstdint>
 
-struct MachineSound;
-
 // Lifecycle
-int  galaxian_sh_start_stream(const MachineSound* msound);
+// volume: mixer level for the whole stream (tone + background), 0..255 linear.
+int  galaxian_sh_start_stream(int volume);
 void galaxian_sh_stop_stream(void);
 void galaxian_sh_update_stream(void);
 void galaxian_doupdate_stream(void);

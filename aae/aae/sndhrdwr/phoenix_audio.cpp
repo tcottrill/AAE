@@ -183,7 +183,8 @@ static void audio_doupdate(void) {
     if (delta > 0) { audio_render(snd.output_buffer + snd.sample_pos, delta); snd.sample_pos = newpos; }
 }
 
-int phoenix_audio_sh_start(void) {
+// volume: mixer level for the analog tone + noise stream, 0..255 linear.
+int phoenix_audio_sh_start(int volume) {
     std::memset(&snd, 0, sizeof(snd));
     int fps = Machine->gamedrv->fps;
     if (fps <= 0) fps = 60;
@@ -214,6 +215,7 @@ int phoenix_audio_sh_start(void) {
         return 1;
     }
     stream_start(CUSTOM_SND_CHANNEL, 0, 16, fps);
+    sample_set_volume(CUSTOM_SND_CHANNEL, std::clamp(volume, 0, 255));
     return 0;
 }
 

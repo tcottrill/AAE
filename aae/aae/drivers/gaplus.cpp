@@ -51,7 +51,7 @@ static struct namco_interface namco_interface =
 {
 	24576000 / 1024,	/* 24000Hz sample rate */
 	8,	 			/* number of voices */
-	145,			/* playback volume */
+	125,			/* playback volume */
 	REGION_SOUND1,
    0	/* memory region */
 };

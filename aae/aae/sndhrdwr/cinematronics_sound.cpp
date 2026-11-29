@@ -112,8 +112,6 @@ static UINT32 last_shift2 = 0;
 static UINT32 current_pitch = 0x20000;
 static UINT32 last_frame = 0;
 // Solar Quest thrust fade state.
-static int solarq_target_volume = 0;
-static int solarq_current_volume = 0;
 // Speed Freak noise level at the previous latch (crash trigger edge).
 static int speedfrk_last_noise = 0;
 // Tail Gunner OUT register and sound mux register (current and previous).
@@ -139,8 +137,6 @@ void init_cinemat_snd(void (*snd_pointer)(UINT8, UINT8))
 	   from the previous game froze the per-frame drone pitch (Star Castle)
 	   and thrust fade (Solar Quest) until the new count caught up */
 	last_frame = 0;
-	solarq_target_volume = 0;
-	solarq_current_volume = 0;
 	speedfrk_last_noise = 0;
 	/* Tail Gunner mux: same values as a first boot, so the first sound
 	   after a restart is not swallowed by the previous game's state */
@@ -205,7 +201,6 @@ void ripoff_sound(UINT8 sound_val, UINT8 bits_changed)
 			else
 			{
 				sample_start(5, 5 + last_bg_sound, 1);	// Background
-				sample_set_volume(5, 150);
 			}
 		}
 
@@ -510,38 +505,21 @@ void solarq_sound(UINT8 sound_val, UINT8 bits_changed)
 		{
 			if (current_shift & 0x04)
 			{
-				solarq_target_volume = 0;
-				// Release: fade to zero on the software-mixer path. The
-				// volume-ramp block below only handles the attack; the
-				// mixer's own fade takes the stop to silence.
+				// Release: the mixer's own fade takes the stop to silence.
 				sample_end_mixer(2);
 			}
 			else
 			{
-				// Full channel level: MAIN VOLUME is applied once at the
-				// backend master, and SAMPLE VOLUME scales this channel as
-				// part of the sample group (mixer_groups.h).
-				solarq_target_volume = 255;
-				solarq_current_volume = 0;
+				// Thrust plays at the full channel level, like every other
+				// sample here, so the game's sample volume
+				// (AAE_DRIVER_SAMPLES) alone sets how loud it is. There used
+				// to be a hand-made attack ramp (0 -> 255 in steps of 20):
+				// it never settled (240 <-> 260) and only advanced when
+				// another sound command arrived, so the thrust level
+				// wandered. Removed 2026-11-29.
 				sample_start_mixer(2, 2, 1);
-				// The attack ramp below walks the volume up from silence;
-				// without this the first frame plays at the channel's
-				// previous level.
-				sample_set_volume(2, 0);
+				sample_set_volume(2, 255);
 			}
-		}
-
-		if (sample_playing(2) && (last_frame < (UINT32)cpu_getcurrentframe()))
-		{
-			if (solarq_current_volume > solarq_target_volume)
-				solarq_current_volume -= 20;
-			if (solarq_current_volume < solarq_target_volume)
-				solarq_current_volume += 20;
-			if (solarq_current_volume > 0)
-				sample_set_volume(2, solarq_current_volume);
-			else
-				sample_end_mixer(2);
-			last_frame = cpu_getcurrentframe();
 		}
 
 		if ((shift_diff & 0x08) && (0 == (current_shift & 0x08)))

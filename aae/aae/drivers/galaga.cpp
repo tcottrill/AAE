@@ -756,7 +756,7 @@ AAE_DRIVER_BEGIN(drv_galaga, "galaga", "Galaga")
 AAE_DRIVER_ROM(rom_galaga)
 AAE_DRIVER_FUNCS(&init_galaga, &run_galaga, &end_galaga)
 AAE_DRIVER_INPUT(input_ports_galaga)
-AAE_DRIVER_SAMPLES(galaga_samples, 204)
+AAE_DRIVER_SAMPLES(galaga_samples, 125)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

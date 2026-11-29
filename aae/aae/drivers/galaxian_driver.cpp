@@ -174,13 +174,16 @@ WRITE_HANDLER(galaxian_flip_screen_y_w)
 	galaxian_flipy_w(address, data);
 }
 
+// Mixer level of the tone + background stream, 0..255 linear.
+static constexpr int GALAXIAN_STREAM_VOLUME = 53;
+
 void run_galaxian()
 {
 	//Temp Fix, init sound after CPU's have been initialized.
 	// Need to rethink the sound setup
 
 	if (!sound_init) {
-		galaxian_sh_start_stream(nullptr);
+		galaxian_sh_start_stream(GALAXIAN_STREAM_VOLUME);
 
 		// Mid LFO and make sure background is on from frame 0:
 		galaxian_lfo_freq_w(0, 0);  // bit0 = 0
@@ -334,7 +337,7 @@ AAE_DRIVER_BEGIN(drv_galaxian, "galaxian", "Galaxian (Midway)")
 AAE_DRIVER_ROM(rom_galaxian)
 AAE_DRIVER_FUNCS(&init_galaxian, &run_galaxian, &end_galaxian)
 AAE_DRIVER_INPUT(input_ports_galaxian)
-AAE_DRIVER_SAMPLES(galaxian_samples, 255)
+AAE_DRIVER_SAMPLES(galaxian_samples, 54)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

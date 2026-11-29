@@ -4,7 +4,8 @@
 #include "aae_mame_driver.h"
 
 // Lifecycle
-int  pleiads_audio_sh_start(void);
+// volume: mixer level for the analog effects stream, 0..255 linear.
+int  pleiads_audio_sh_start(int volume);
 void pleiads_audio_sh_stop(void);
 void pleiads_audio_sh_update(void);
 

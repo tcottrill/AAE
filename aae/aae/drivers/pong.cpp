@@ -129,6 +129,9 @@ static int16_t* pong_frame_buf = nullptr;
 static int pong_frame_len = 0;
 static double pong_phase[3] = { 0, 0, 0 };
 
+// Mixer level of the tone stream, 0..255 linear.
+static constexpr int PONG_SOUND_VOLUME = 255;
+
 static int pong_sh_start(void)
 {
 	pong_frame_len = config.samplerate / PONG_FPS;
@@ -146,6 +149,7 @@ static int pong_sh_start(void)
 	memset(pong_frame_buf, 0, pong_frame_len * sizeof(int16_t));
 
 	stream_start(pong_channel, 0, 16, PONG_FPS, /*stereo=*/false);
+	sample_set_volume(pong_channel, PONG_SOUND_VOLUME);
 	return 0;
 }
 

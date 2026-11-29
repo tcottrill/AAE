@@ -328,6 +328,9 @@ static void snd(int* gate, int frames)
 // pitch wobbles slightly; these are the nominal centers. TUNE by ear.)
 static const double bo_freq[3] = { 1970.0, 985.0, 492.0 };  // paddle, wall, brick
 
+// Mixer level of the tone stream, 0..255 linear.
+static constexpr int BREAKOUT_SOUND_VOLUME = 255;
+
 static int bo_sh_start(void)
 {
     bo_frame_len = config.samplerate / BREAKOUT_FPS;
@@ -337,6 +340,7 @@ static int bo_sh_start(void)
     if (!bo_frame_buf) return 1;
     memset(bo_frame_buf, 0, bo_frame_len * sizeof(int16_t));
     stream_start(bo_channel, 0, 16, BREAKOUT_FPS, /*stereo=*/false);
+    sample_set_volume(bo_channel, BREAKOUT_SOUND_VOLUME);
     return 0;
 }
 

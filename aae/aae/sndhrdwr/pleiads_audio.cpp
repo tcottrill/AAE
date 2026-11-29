@@ -457,7 +457,8 @@ static void audio_doupdate(void)
     }
 }
 
-int pleiads_audio_sh_start(void)
+// volume: mixer level for the analog effects stream, 0..255 linear.
+int pleiads_audio_sh_start(int volume)
 {
     std::memset(&snd, 0, sizeof(snd));
     int fps = Machine->gamedrv->fps;
@@ -495,6 +496,7 @@ int pleiads_audio_sh_start(void)
         return 1;
     }
     stream_start(CUSTOM_SND_CHANNEL, 0, 16, fps);
+    sample_set_volume(CUSTOM_SND_CHANNEL, volume);   // clamps to 0..255
     return 0;
 }
 

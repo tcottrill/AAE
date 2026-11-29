@@ -1456,7 +1456,7 @@ AAE_DRIVER_BEGIN(drv_bosco, "bosco", "Bosconian")
 AAE_DRIVER_ROM(rom_bosco)
 AAE_DRIVER_FUNCS(&init_bosco, &run_bosco, &end_bosco)
 AAE_DRIVER_INPUT(input_ports_bosco)
-AAE_DRIVER_SAMPLES(bosco_samples, 175)
+AAE_DRIVER_SAMPLES(bosco_samples, 85)
 AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(CPU_MZ80, 3072000, 400, 1, INT_TYPE_INT, &boscoint1, boscoCPU1_Read, boscoCPU1_Write, boscoPortRead, boscoPortWrite, nullptr, nullptr),

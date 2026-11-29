@@ -166,7 +166,7 @@ struct GfxDecodeInfo robotbwl_gfxdecodeinfo[] =
 static struct DACinterface circus_dac_interface =
 {
     1,              /* 1 DAC channel */
-    { 255 }         /* mixing level, 0..255 mixer byte (full) */
+    { 100 }         /* mixing level, 0..255 mixer byte (full) */
 };
 
 /*--------------------------------------------------------------------------

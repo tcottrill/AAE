@@ -32,7 +32,7 @@ static struct POKEYinterface pokey_interface =
 {
 	1,	/* 1 chip */
 	1512000,	/* 1.5 MHz??? */
-	{ 240 },
+	{ 105 },
 	/* The 8 pot handlers */
 	{ 0 },
 	{ 0 },
@@ -1104,7 +1104,7 @@ AAE_DRIVER_BEGIN(drv_meteorts, "meteorts", "Meteorites (Asteroids Bootleg)")
 AAE_DRIVER_ROM(rom_meteorts)
 AAE_DRIVER_FUNCS(&init_asteroid, &run_asteroid, &end_asteroid)
 AAE_DRIVER_INPUT(input_ports_asteroid)
-AAE_DRIVER_SAMPLES(asteroidsamples, 255)
+AAE_DRIVER_SAMPLES(asteroidsamples, 80)
 AAE_DRIVER_ART(asteroidsart)
 
 AAE_DRIVER_CPUS(
@@ -1144,7 +1144,7 @@ AAE_DRIVER_BEGIN(drv_asterock, "asterock", "Asterock (Asteroids Bootleg)")
 AAE_DRIVER_ROM(rom_asterock)
 AAE_DRIVER_FUNCS(&init_asterock, &run_asteroid, &end_asteroid)
 AAE_DRIVER_INPUT(input_ports_asterock)
-AAE_DRIVER_SAMPLES(asteroidsamples, 255)
+AAE_DRIVER_SAMPLES(asteroidsamples, 80)
 AAE_DRIVER_ART(asteroidsart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY_EX(
@@ -1179,7 +1179,7 @@ AAE_DRIVER_BEGIN(drv_asteroidb, "asteroidb", "Asteroids (Bootleg on Lunar Lander
 AAE_DRIVER_ROM(rom_asteroidb)
 AAE_DRIVER_FUNCS(&init_asteroid, &run_asteroid, &end_asteroid)
 AAE_DRIVER_INPUT(input_ports_asteroidb)
-AAE_DRIVER_SAMPLES(asteroidsamples, 255)
+AAE_DRIVER_SAMPLES(asteroidsamples, 80)
 AAE_DRIVER_ART(asteroidsart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY_EX(
@@ -1215,7 +1215,7 @@ AAE_DRIVER_BEGIN(drv_asteroid1, "asteroid1", "Asteroids (Revision 1)")
 AAE_DRIVER_ROM(rom_asteroid1)
 AAE_DRIVER_FUNCS(&init_asteroid, &run_asteroid, &end_asteroid)
 AAE_DRIVER_INPUT(input_ports_asteroid)
-AAE_DRIVER_SAMPLES(asteroidsamples, 255)
+AAE_DRIVER_SAMPLES(asteroidsamples, 80)
 AAE_DRIVER_ART(asteroidsart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY_EX(
@@ -1250,7 +1250,7 @@ AAE_DRIVER_BEGIN(drv_asteroid, "asteroid", "Asteroids (Revision 2)")
 AAE_DRIVER_ROM(rom_asteroid)
 AAE_DRIVER_FUNCS(&init_asteroid, &run_asteroid, &end_asteroid)
 AAE_DRIVER_INPUT(input_ports_asteroid)
-AAE_DRIVER_SAMPLES(asteroidsamples, 255)
+AAE_DRIVER_SAMPLES(asteroidsamples, 80)
 AAE_DRIVER_ART(asteroidsart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY_EX(
@@ -1285,7 +1285,7 @@ AAE_DRIVER_BEGIN(drv_astdelux1, "astdelux1", "Asteroids Deluxe (Revision 1)")
 AAE_DRIVER_ROM(rom_astdelux1)
 AAE_DRIVER_FUNCS(&init_astdelux, &run_astdelux, &end_astdelux)
 AAE_DRIVER_INPUT(input_ports_astdelux)
-AAE_DRIVER_SAMPLES(deluxesamples, 255)
+AAE_DRIVER_SAMPLES(deluxesamples, 80)
 AAE_DRIVER_ART(astdelu1art)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(CPU_M6502, 1512000, 100, 4, INT_TYPE_NMI, asteroid_interrupt, AsteroidDeluxeRead, AsteroidDeluxeWrite,
@@ -1311,7 +1311,7 @@ AAE_DRIVER_BEGIN(drv_astdelux2, "astdelux2", "Asteroids Deluxe (Revision 2)")
 AAE_DRIVER_ROM(rom_astdelux2)
 AAE_DRIVER_FUNCS(&init_astdelux, &run_astdelux, &end_astdelux)
 AAE_DRIVER_INPUT(input_ports_astdelux)
-AAE_DRIVER_SAMPLES(deluxesamples, 255)
+AAE_DRIVER_SAMPLES(deluxesamples, 80)
 AAE_DRIVER_ART(astdeluxart)
 
 AAE_DRIVER_CPUS(
@@ -1340,7 +1340,7 @@ AAE_DRIVER_BEGIN(drv_astdelux, "astdelux", "Asteroids Deluxe (Revision 3)")
 AAE_DRIVER_ROM(rom_astdelux)
 AAE_DRIVER_FUNCS(&init_astdelux, &run_astdelux, &end_astdelux)
 AAE_DRIVER_INPUT(input_ports_astdelux)
-AAE_DRIVER_SAMPLES(deluxesamples, 255)
+AAE_DRIVER_SAMPLES(deluxesamples, 80)
 AAE_DRIVER_ART(astdeluxart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(CPU_M6502, 1512000, 100, 4, INT_TYPE_NMI, asteroid_interrupt, AsteroidDeluxeRead, AsteroidDeluxeWrite,
@@ -1572,7 +1572,7 @@ AAE_DRIVER_BEGIN(drv_astdelbz11b, "astdelbz11b", "Asteroids Deluxe Multigame (Br
 AAE_DRIVER_ROM(rom_astdelbz11b)
 AAE_DRIVER_FUNCS(&init_astdelbz11b, &run_astdelux, &end_astdelux)
 AAE_DRIVER_INPUT(input_ports_astdelux)
-AAE_DRIVER_SAMPLES(deluxesamples, 255)
+AAE_DRIVER_SAMPLES(deluxesamples, 80)
 AAE_DRIVER_ART(astdeluxart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(CPU_M6502, 1512000, 100, 4, INT_TYPE_NMI, asteroid_interrupt, AstDelBzRead, AstDelBzWrite,
@@ -1598,7 +1598,7 @@ AAE_DRIVER_BEGIN(drv_astbz11b, "astbz11b", "Asteroids Multigame (Braze v1.1B)")
 AAE_DRIVER_ROM(rom_astbz11b)
 AAE_DRIVER_FUNCS(&init_astbz11b, &run_astdelux, &end_astdelux)
 AAE_DRIVER_INPUT(input_ports_asteroid)
-AAE_DRIVER_SAMPLES(asteroidsamples, 255)
+AAE_DRIVER_SAMPLES(asteroidsamples, 80)
 AAE_DRIVER_ART(asteroidsart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(CPU_M6502, 1512000, 100, 4, INT_TYPE_NMI, asteroid_interrupt, AstBzRead, AstBzWrite,

@@ -268,7 +268,7 @@ WRITE_HANDLER(RedBaronSoundsWrite)
 
 static UINT8  bz_snd_last = 0;        // previous latch value
 static int    bz_engine_base = 0;     // engine1's native rate, Hz (0 = not known yet)
-static int    bz_engine_vol = 255;    // the mixer's volume for the channel at start (0..255)
+static int    bz_engine_vol = 128;    // the mixer's volume for the channel at start (0..255)
 static double bz_engine_rate = 1.0;
 static double bz_engine_gain = 0.0;
 
@@ -276,7 +276,7 @@ static void bzone_sound_reset()
 {
 	bz_snd_last = 0;
 	bz_engine_base = 0;
-	bz_engine_vol = 255;
+	bz_engine_vol = 128;
 	bz_engine_rate = 1.0;
 	bz_engine_gain = 0.0;
 	soundEnable = 1;   // as at power-on: the POKEY's init writes must get through before the game first sets D5

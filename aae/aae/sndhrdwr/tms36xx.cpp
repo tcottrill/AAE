@@ -328,6 +328,7 @@ int tms36xx_sh_start(struct TMS36XXinterface* intf)
     // loop now resamples inline via its fractional position, so this module
     // pushes native-rate PCM and no longer needs linear_interpolation_16.
     stream_set_native_rate(TMS36XX_CHANNEL, emulation_rate);
+    sample_set_volume(TMS36XX_CHANNEL, intf->mixing_level);   // clamps to 0..255
 
     LOG_INFO("TMS36XX (%s) started: rate=%d base=%d speed=%d",
         tms.subtype_name, tms.samplerate, tms.basefreq, tms.speed);

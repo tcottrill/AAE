@@ -22,7 +22,8 @@
 
 // ---- Lifecycle -------------------------------------------------------------
 // clock_hz is the CVSD sample / FCLK rate (vertigo: 12.9792 MHz / 256 = 50700).
-void  exidy440_sound_init(int clock_hz);
+// volume is the mixer level of the board's stream, 0..255 linear.
+void  exidy440_sound_init(int clock_hz, int volume);
 void  exidy440_sound_reset(void);
 void  exidy440_sound_stop(void);
 // Advance the MC6844 DMA channels by one video frame's worth of samples.

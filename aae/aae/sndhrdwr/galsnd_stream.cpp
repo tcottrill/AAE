@@ -362,7 +362,8 @@ static void mix_frame(int16_t* out, int len)
 // -----------------------------------------------------------------------------
 // Lifecycle
 // -----------------------------------------------------------------------------
-int galaxian_sh_start_stream(const MachineSound* /*msound*/)
+// volume: mixer level for the whole stream (tone + background), 0..255 linear.
+int galaxian_sh_start_stream(int volume)
 {
     g_sys_rate = std::max(8000, config.samplerate);
     g_fps_rounded = Machine->gamedrv->fps;          // integer FPS in your tree
@@ -392,6 +393,7 @@ int galaxian_sh_start_stream(const MachineSound* /*msound*/)
         (double)(1.25 / 1.35));
 
     stream_start(g_stream_chan_id, 0, /*bits*/16, g_fps_rounded);
+    sample_set_volume(g_stream_chan_id, std::clamp(volume, 0, 255));
 
     //Debug
     galaxian_lfo_debug_enable(/*enabled*/0, /*everyNFrames*/6); // log ~10x/sec at 60fps
