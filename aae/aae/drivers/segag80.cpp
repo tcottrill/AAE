@@ -17,6 +17,7 @@
 #include "SegaG80vid.h"
 #include "SegaG80crypt.h"
 #include "segag80snd.h"
+#include "ay8910.h"
 #include "aae_mame_driver.h"
 #include "mixer.h"
 #include "driver_registry.h"
@@ -46,6 +47,24 @@ void sega_interrupt() {
 		cpu_do_int_imm(CPU0, INT_TYPE_NMI);
 	else
 		cpu_do_int_imm(CPU0, INT_TYPE_INT);
+}
+
+// The Z80's clock. The CPU board takes it from the vector board: the
+// 15.46848 MHz crystal / 4 = 3.86712 MHz, 96678 cycles a frame at 40 Hz. The
+// CPU board holds WAIT for 2 T-states on every memory cycle - opcode fetch,
+// operand, read, write; not I/O - so the Z80 does the work of an unwaited one
+// at about 2.6 MHz (Tac/Scan: a third of all cycles are waits).
+// MAME segag80v.cpp: Z80 at VIDEO_CLOCK/4, WAIT_STATES = 2, init_waitstates
+// (its comment: "Unsure whether this should be 2 or 3 ... Going to 3 creates
+// noticeable slowdowns in Space Fury"). MiSTer Arcade-SegaG80V: ce_cpu =
+// master / 4, segag80v_cpu.sv WAIT_STATES = 2 on MREQ and not RFSH.
+// Until 2026-11 this driver ran the Z80 at 3000000 with no wait states.
+#define SEGA_G80_CPU_HZ       (15468480 / 4)
+#define SEGA_G80_WAIT_STATES  2
+
+static void segag80_post_cpu_init(int cpunum)
+{
+	cpu_set_wait_states(cpunum, SEGA_G80_WAIT_STATES, SEGA_G80_WAIT_STATES);
 }
 
 extern void (*sega_decrypt)(int, unsigned int*);
@@ -251,6 +270,7 @@ void run_segag80(void)
 	//Update Video
 	sega_vh_update();
 	sega_sh_update();
+	ay8910_sh_update();	// Zektor's AY-8910; does nothing for the other games
 }
 
 MEM_WRITE(SegaWrite)
@@ -311,7 +331,7 @@ PORT_ADDR(0xf9, 0xf9, sega_coin_counter_w) /* 0x80 = enable, 0x00 = disable */
 PORT_END
 
 PORT_WRITE(ElimPortWrite)
-PORT_ADDR(0x38, 0x38, sega_sh_speech_w)
+// no speech board on Eliminator (MAME maps only 0x3e/0x3f for sound); 0x38 was the old speech-sample queue
 PORT_ADDR(0x3e, 0x3e, elim1_sh_w)
 PORT_ADDR(0x3f, 0x3f, elim2_sh_w)
 PORT_ADDR(0xbd, 0xbd, sega_mult1_w)
@@ -323,8 +343,8 @@ PORT_END
 PORT_WRITE(ZektorPortWrite)
 PORT_ADDR(0x38, 0x38, sega_speech_data_w)
 PORT_ADDR(0x3b, 0x3b, sega_speech_control_w)
-PORT_ADDR(0x3c, 0x3c, Zektor_AY8910_w)
-//PORT_ADDR(0x3d, 0x3d, Zektor_AY8910_w)
+PORT_ADDR(0x3c, 0x3c, ay8910_0_control_port_w)
+PORT_ADDR(0x3d, 0x3d, ay8910_0_data_port_w)
 PORT_ADDR(0x3e, 0x3e, Zektor1_sh_w)
 PORT_ADDR(0x3f, 0x3f, Zektor2_sh_w)
 PORT_ADDR(0xbd, 0xbd, sega_mult1_w)
@@ -386,17 +406,39 @@ int init_tacscan()
 	return 0;
 }
 
+static AY8910Config zektor_ay8910_cfg =
+{
+	1,                                          // num_chips
+	1933560,                                    // base_clock: 15.46848 MHz / 8 (MAME: VIDEO_CLOCK/4/2); AY-3-8912 on the Zektor sound board
+	{ 64, 0, 0, 0, 0 },                         // mixing_level: 0..255, tune against the samples and the speech board
+	{ nullptr, nullptr, nullptr, nullptr, nullptr },     // port_a_read
+	{ nullptr, nullptr, nullptr, nullptr, nullptr },     // port_b_read
+	{ nullptr, nullptr, nullptr, nullptr, nullptr },     // port_a_write
+	{ nullptr, nullptr, nullptr, nullptr, nullptr }      // port_b_write
+};
+
 int init_zektor()
 {
 	sega_security(82);
 	sega_vh_start(0);
 	init_segag80();
 	sega_boards_start(true, false, 1.0);	// speech board
+	ay8910_sh_start(&zektor_ay8910_cfg);	// after the boards, so it takes the stream channel they leave free
 	return 0;
 }
 int init_startrek()
 {
 	sega_security(64);
+	sega_vh_start(0);
+	init_segag80();
+	sega_boards_start(true, true, 1.0, 0.5);	// speech board + Universal Sound Board at half level (6 dB down: it was too loud against the speech)
+	return 0;
+}
+
+// G-80 homebrew on Star Trek hardware, built with no security chip
+int init_startrek_homebrew()
+{
+	sega_security(0);
 	sega_vh_start(0);
 	init_segag80();
 	sega_boards_start(true, true, 1.0, 0.5);	// speech board + Universal Sound Board at half level (6 dB down: it was too loud against the speech)
@@ -430,89 +472,49 @@ void end_segag80(void)
 {
 	sega_vh_stop();
 	sega_sh_stop();
+	ay8910_sh_stop();
 	cache_clear();
 	vector_clear_list();
 	sega_vectorram = nullptr;
 }
 
+// Speech comes from the emulated speech board and the AY-8910 sounds from the
+// emulated chip, so zektor.zip's other wavs (zizzer, ping, cityfly, rrings) are
+// no longer loaded.
 static const char* zektor_samples[] = {
 	"zektor.zip",
-	"zk01.wav",  /* 1 */
-	"zk02.wav",
-	"zk03.wav",
-	"zk04.wav",
-	"zk05.wav",
-	"zk06.wav",
-	"zk07.wav",
-	"zk08.wav",
-	"zk09.wav",
-	"zk0a.wav",
-	"zk0b.wav",
-	"zk0c.wav",
-	"zk0d.wav",
-	"zk0e.wav",
-	"zk0f.wav",
-	"zk10.wav",
-	"zk11.wav",
-	"zk12.wav",
-	"zk13.wav",
-	"elim1.wav",  /* 19 fireball */
-	"elim2.wav",  /* 20 bounce */
-	"elim3.wav",  /* 21 Skitter */
-	"elim4.wav",  /* 22 Eliminator */
-	"elim5.wav",  /* 23 Electron */
-	"elim6.wav",  /* 24 fire */
-	"elim7.wav",  /* 25 thrust */
-	"elim8.wav",  /* 26 Electron */
-	"elim9.wav",  /* 27 small explosion */
-	"elim10.wav", /* 28 med explosion */
-	"elim11.wav", /* 29 big explosion */
-	"zizzer.wav", /* Zizzer */
-	"ping.wav",   /* PING */
-	"cityfly.wav",/* City fly by */
-	"rrings.wav", /* Rotation Rings */
+	"elim1.wav",  /* 0 fireball */
+	"elim2.wav",  /* 1 bounce */
+	"elim3.wav",  /* 2 Skitter */
+	"elim4.wav",  /* 3 Eliminator */
+	"elim5.wav",  /* 4 Electron */
+	"elim6.wav",  /* 5 fire */
+	"elim7.wav",  /* 6 thrust */
+	"elim8.wav",  /* 7 Electron */
+	"elim9.wav",  /* 8 small explosion */
+	"elim10.wav", /* 9 med explosion */
+	"elim11.wav", /* 10 big explosion */
 	 0
 };
 
 static const char* elim_samples[] = {
 	"elim2p.zip",
-	"elim1.wav",  // 19 fireball
-	"elim2.wav",  // 20 bounce
-	"elim3.wav",  // 21 Skitter
-	"elim4.wav",  // 22 Eliminator
-	"elim5.wav",  // 23 Electron
-	"elim6.wav",  // 24 fire
-	"elim7.wav",  // 25 thrust
-	"elim8.wav",  // 26 Electron
-	"elim9.wav",  // 27 small explosion
-	"elim10.wav", // 28 med explosion
-	"elim11.wav", // 29 big explosion
-	"elim12.wav", // 29 big explosion
+	"elim1.wav",  // 0 fireball
+	"elim2.wav",  // 1 bounce
+	"elim3.wav",  // 2 Skitter
+	"elim4.wav",  // 3 Eliminator
+	"elim5.wav",  // 4 Electron
+	"elim6.wav",  // 5 fire
+	"elim7.wav",  // 6 thrust
+	"elim8.wav",  // 7 Electron
+	"elim9.wav",  // 8 small explosion
+	"elim10.wav", // 9 med explosion
+	"elim11.wav", // 10 big explosion
+	"elim12.wav", // 11 unused
 	 0 };
 
 static const char* spacfury_samples[] = {
 	"spacfury.zip",
-	"SF01.WAV",
-	"SF02.WAV",
-	"SF03.WAV",
-	"SF04.WAV",
-	"SF05.WAV",
-	"SF06.WAV",
-	"SF07.WAV",
-	"SF08.WAV",
-	"SF09.WAV",
-	"SF0A.WAV",
-	"SF0B.WAV",
-	"SF0C.WAV",
-	"SF0D.WAV",
-	"SF0E.WAV",
-	"SF0F.WAV",
-	"SF10.WAV",
-	"SF11.WAV",
-	"SF12.WAV",
-	"SF13.WAV",
-	"SF14.WAV",
-	"SF15.WAV",
 	"sfury1.wav",
 	"sfury2.wav",
 	"sfury3.wav",
@@ -710,6 +712,70 @@ PORT_START("IN0")	/* IN0 - port 0xf8 */
 PORT_BIT_IMPULSE(0x20, IP_ACTIVE_LOW, IPT_COIN3, 3)
 PORT_BIT_IMPULSE(0x40, IP_ACTIVE_LOW, IPT_COIN2, 3)
 PORT_BIT_IMPULSE(0x80, IP_ACTIVE_LOW, IPT_COIN1, 3)
+
+PORT_START("IN1")	/* IN1 - port 0xf9 */
+PORT_BIT(0xf0, IP_ACTIVE_LOW, IPT_UNUSED)
+
+PORT_START("IN2")	/* IN2 - port 0xfa */
+PORT_BIT(0xf0, IP_ACTIVE_LOW, IPT_UNUSED)
+
+PORT_START("IN3")	/* IN3 - port 0xfb */
+PORT_BIT(0xf0, IP_ACTIVE_LOW, IPT_UNUSED)
+
+PORT_START("IN4")	/* IN4 - port 0xfc - read in machine/sega.c */
+PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_START1)
+PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_START2)
+PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_BUTTON2)
+PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_BUTTON1)
+PORT_BIT(0x10, IP_ACTIVE_HIGH, IPT_BUTTON3)
+PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_BUTTON4)
+PORT_BIT(0xc0, IP_ACTIVE_HIGH, IPT_UNUSED)
+
+PORT_START("FAKE1")	/* IN5 - FAKE */
+/* This fake input port is used to get the status of the F2 key, */
+/* and activate the test mode, which is triggered by a NMI */
+PORT_BITX(0x01, IP_ACTIVE_HIGH, IPT_SERVICE, DEF_STR(Service_Mode), OSD_KEY_F2, IP_JOY_NONE)
+
+PORT_START("DSW1")	/* FAKE */
+/* This fake input port is used for DIP Switch 1 */
+PORT_DIPNAME(0x03, 0x01, DEF_STR(Bonus_Life))
+PORT_DIPSETTING(0x00, "10000")
+PORT_DIPSETTING(0x02, "20000")
+PORT_DIPSETTING(0x01, "30000")
+PORT_DIPSETTING(0x03, "40000")
+PORT_DIPNAME(0x0c, 0x00, DEF_STR(Difficulty))
+PORT_DIPSETTING(0x00, "Easy")
+PORT_DIPSETTING(0x08, "Medium")
+PORT_DIPSETTING(0x04, "Hard")
+PORT_DIPSETTING(0x0c, "Tournament")
+PORT_DIPNAME(0x30, 0x30, "Photon Torpedoes")
+PORT_DIPSETTING(0x00, "1")
+PORT_DIPSETTING(0x20, "2")
+PORT_DIPSETTING(0x10, "3")
+PORT_DIPSETTING(0x30, "4")
+PORT_DIPNAME(0x40, 0x00, "Demo Sounds?")
+PORT_DIPSETTING(0x40, DEF_STR(Off))
+PORT_DIPSETTING(0x00, DEF_STR(On))
+PORT_DIPNAME(0x80, 0x80, DEF_STR(Cabinet))
+PORT_DIPSETTING(0x80, DEF_STR(Upright))
+PORT_DIPSETTING(0x00, DEF_STR(Cocktail))
+
+COINAGE
+
+PORT_START("FAKE2")		/* IN8 - dummy port for the dial */
+PORT_ANALOG(0xff, 0x00, IPT_DIAL | IPF_CENTER, 100, 10, 0, 0)
+
+VIDEOTYPE
+INPUT_PORTS_END
+
+// Same as startrek, except IN0: the homebrew ROMs (Galkon, Attack Vektor) count a coin
+// only on port F8 bit 6 (0x40), so Coin 1 goes there and Coin 2 moves to 0x80.
+INPUT_PORTS_START(g80homebrew)
+PORT_START("IN0")	/* IN0 - port 0xf8 */
+/* The next bit is referred to as the Service switch in the self test - it just adds a credit */
+PORT_BIT_IMPULSE(0x20, IP_ACTIVE_LOW, IPT_COIN3, 3)
+PORT_BIT_IMPULSE(0x40, IP_ACTIVE_LOW, IPT_COIN1, 3)
+PORT_BIT_IMPULSE(0x80, IP_ACTIVE_LOW, IPT_COIN2, 3)
 
 PORT_START("IN1")	/* IN1 - port 0xf9 */
 PORT_BIT(0xf0, IP_ACTIVE_LOW, IPT_UNUSED)
@@ -1135,6 +1201,48 @@ ROM_LOAD("s-c.xyt-u39", 0x0000, 0x0400, CRC(56484d19) SHA1(61f43126fdcfc230638ed
 ROM_LOAD("pr-82.cpu-u15", 0x0400, 0x0020, CRC(c609b79e) SHA1(49dbcbb607079a182d7eb396c0da097166ea91c9))  // CPU board addressing
 ROM_END
 
+// galkon.zip has no 1873.cpu-u25, so gamerom.bin (boot ROM + PROMs, 48K) is loaded whole; the speech ROMs,
+// sine table and address PROM come from the parent startrek.zip.
+ROM_START(galkon)
+ROM_REGION(0x10000, REGION_CPU1, 0)
+ROM_LOAD("gamerom.bin", 0x0000, 0xc000, CRC(8e69eb62) SHA1(49448898c3f86a6ea12e505ebd12a6520f111c99))
+
+ROM_REGION(0x4000, REGION_SOUND1, 0)  // speech board (8035 program U7, then U6/U5 as data; U4 not fitted, reads 0)
+ROM_LOAD("1607.speech-u7", 0x0000, 0x0800, CRC(b779884b) SHA1(ac07e99717a1f51b79f3e43a5d873ebfa0559320))
+ROM_LOAD("1871.speech-u6", 0x1000, 0x1000, CRC(03713920) SHA1(25a0158cab9983248e91133f96d1849c9e9bcbd2))
+ROM_LOAD("1872.speech-u5", 0x2000, 0x1000, CRC(ebb5c3a9) SHA1(533b6f0499b311f561cf7aba14a7f48ca7c47321))
+
+ROM_REGION(0x0420, REGION_PROMS, 0)
+ROM_LOAD("s-c.xyt-u39", 0x0000, 0x0400, CRC(56484d19) SHA1(61f43126fdcfc230638ed47085ae037a098e6781))  // sine table
+ROM_LOAD("pr-82.cpu-u15", 0x0400, 0x0020, CRC(c609b79e) SHA1(49dbcbb607079a182d7eb396c0da097166ea91c9))  // CPU board addressing
+ROM_END
+
+ROM_START(atvector)
+ROM_REGION(0x10000, REGION_CPU1, 0)
+ROM_LOAD("1873.cpu-u25", 0x0000, 0x0800, CRC(44efb1bd) SHA1(ddc5dd7ff8a7ae82bfa410fa357a9b106f49f213))
+ROM_LOAD("1848.prom-u1", 0x0800, 0x0800, CRC(134b2fd8) SHA1(52cfd55dc6381a3ba9bade0199bb231cb64ab447))
+ROM_LOAD("1849.prom-u2", 0x1000, 0x0800, CRC(d4ab7a57) SHA1(48113bbe663636276c6e169204ec2a0133ffd0d2))
+ROM_LOAD("1850.prom-u3", 0x1800, 0x0800, CRC(56c08085) SHA1(1427ef69318b2a63b86d4f0ef0f02d2d8d87ffa3))
+ROM_LOAD("1851.prom-u4", 0x2000, 0x0800, CRC(d69687b7) SHA1(781c225d4eeca4a752b76170531a66338e059b82))
+ROM_LOAD("1852.prom-u5", 0x2800, 0x0800, CRC(8407a244) SHA1(9d34a507e387fcf007106f0e2c4e46c3bae28bb6))
+ROM_LOAD("1853.prom-u6", 0x3000, 0x0800, CRC(15f3d04c) SHA1(33b70080fbecb980b0c3bc6d375aaa1f5135b732))
+ROM_LOAD("1854.prom-u7", 0x3800, 0x0800, CRC(ef259d65) SHA1(2e2883d567d27a5874240b8a78d2d310a9af5839))
+ROM_LOAD("1855.prom-u8", 0x4000, 0x0800, CRC(9e7d5149) SHA1(48a91b971e14eee28bd518fd48e901fa607b4dc6))
+ROM_LOAD("1856.prom-u9", 0x4800, 0x0800, CRC(d5339bd2) SHA1(dde15fb7f1f821fa8790c3c5d5c24e7e244b1291))
+ROM_LOAD("1857.prom-u10", 0x5000, 0x0800, CRC(346b1d20) SHA1(b674916d893dc61e8c26c75f4f8c7d6726fe6dcd))
+ROM_LOAD("1858.prom-u11", 0x5800, 0x0800, CRC(78f86d4d) SHA1(37914c8af8b48e0b02b98d5b95e6a797092d2cb3))
+ROM_LOAD("1859.prom-u12", 0x6000, 0x0800, CRC(f8be968d) SHA1(19276fa9fdf432bfdaea4ac869ac914053faf286))
+
+ROM_REGION(0x4000, REGION_SOUND1, 0)  // speech board (8035 program U7, then U6/U5 as data; U4 not fitted, reads 0)
+ROM_LOAD("1607.speech-u7", 0x0000, 0x0800, CRC(b779884b) SHA1(ac07e99717a1f51b79f3e43a5d873ebfa0559320))
+ROM_LOAD("1871.speech-u6", 0x1000, 0x1000, CRC(03713920) SHA1(25a0158cab9983248e91133f96d1849c9e9bcbd2))
+ROM_LOAD("1872.speech-u5", 0x2000, 0x1000, CRC(ebb5c3a9) SHA1(533b6f0499b311f561cf7aba14a7f48ca7c47321))
+
+ROM_REGION(0x0420, REGION_PROMS, 0)
+ROM_LOAD("s-c.xyt-u39", 0x0000, 0x0400, CRC(56484d19) SHA1(61f43126fdcfc230638ed47085ae037a098e6781))  // sine table
+ROM_LOAD("pr-82.cpu-u15", 0x0400, 0x0020, CRC(c609b79e) SHA1(49dbcbb607079a182d7eb396c0da097166ea91c9))  // CPU board addressing
+ROM_END
+
 ROM_START(elim2)
 ROM_REGION(0x10000, REGION_CPU1, 0)
 ROM_LOAD("969.cpu-u25", 0x0000, 0x0800, CRC(411207f2) SHA1(2a082be4052b5d8f365abd0a51ea805d270d1189))
@@ -1256,9 +1364,9 @@ AAE_DRIVER_SAMPLES(zektor_samples, 65)
 AAE_DRIVER_ART(zektorart)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1268,7 +1376,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       ZektorPortRead,
 		/*pw*/       ZektorPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),	// the speech board's 8035 is not listed here: it runs inside sndhrdwr/segaspeech.cpp (see "The sound CPUs" above init_spacfury)
 	AAE_CPU_NONE_ENTRY(),
@@ -1294,9 +1403,9 @@ AAE_DRIVER_SAMPLES_NONE()
 AAE_DRIVER_ART(tacscanart)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1306,7 +1415,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       USBPortRead,
 		/*pw*/       TacScanPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),	// the Universal Sound Board's 8035 is not listed here: it runs inside sndhrdwr/segausb.cpp (see "The sound CPUs" above init_spacfury)
 	AAE_CPU_NONE_ENTRY(),
@@ -1342,9 +1452,9 @@ AAE_DRIVER_SAMPLES_NONE()
 AAE_DRIVER_ART(startrekart)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1354,7 +1464,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       USBPortRead,
 		/*pw*/       StarTrekPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),	// two more 8035s are not listed here: the speech board's (sndhrdwr/segaspeech.cpp) and the Universal Sound Board's (sndhrdwr/segausb.cpp); see "The sound CPUs" above init_spacfury
 	AAE_CPU_NONE_ENTRY(),
@@ -1370,6 +1481,84 @@ AAE_DRIVER_NVRAM_NONE()
 AAE_DRIVER_LAYOUT_NONE()
 AAE_DRIVER_END()
 
+// Galkon (Homebrew, Jeff Mathews)
+AAE_DRIVER_BEGIN(drv_galkon, "galkon", "Galkon (Jeff Mathews Homebrew)")
+AAE_DRIVER_ROM(rom_galkon)
+AAE_DRIVER_FUNCS(&init_startrek_homebrew, &run_segag80, &end_segag80)
+AAE_DRIVER_INPUT(input_ports_g80homebrew)
+AAE_DRIVER_SAMPLES_NONE()
+AAE_DRIVER_ART_NONE()
+
+AAE_DRIVER_CPUS(
+	AAE_CPU_ENTRY_EX(
+		/*type*/     CPU_MZ80,
+		/*freq*/     SEGA_G80_CPU_HZ,
+		/*div*/      1,
+		/*ipf*/      1,
+		/*int type*/ INT_TYPE_INT,
+		/*int cb*/   &sega_interrupt,
+		/*r8*/       SegaRead,
+		/*w8*/       SegaWrite,
+		/*pr*/       USBPortRead,
+		/*pw*/       StarTrekPortWrite,
+		/*r16*/      nullptr,
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
+	),
+	AAE_CPU_NONE_ENTRY(),	// two more 8035s are not listed here: the speech board's (sndhrdwr/segaspeech.cpp) and the Universal Sound Board's (sndhrdwr/segausb.cpp); see "The sound CPUs" above init_spacfury
+	AAE_CPU_NONE_ENTRY(),
+	AAE_CPU_NONE_ENTRY()
+)
+
+AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT | ORIENTATION_FLIP_Y)
+AAE_DRIVER_SCREEN(1024, 768, 511, 1536, 552, 1464)
+AAE_DRIVER_RASTER_NONE()
+AAE_DRIVER_HISCORE_NONE()
+AAE_DRIVER_VECTORRAM(0, 0)
+AAE_DRIVER_NVRAM_NONE()
+AAE_DRIVER_LAYOUT_NONE()
+AAE_DRIVER_CLONE_OF("startrek")
+AAE_DRIVER_END()
+
+// Attack Vektor (Homebrew, Jeff Mathews)
+AAE_DRIVER_BEGIN(drv_atvector, "atvector", "Attack Vektor (Jeff Mathews Homebrew)")
+AAE_DRIVER_ROM(rom_atvector)
+AAE_DRIVER_FUNCS(&init_startrek_homebrew, &run_segag80, &end_segag80)
+AAE_DRIVER_INPUT(input_ports_g80homebrew)
+AAE_DRIVER_SAMPLES_NONE()
+AAE_DRIVER_ART_NONE()
+
+AAE_DRIVER_CPUS(
+	AAE_CPU_ENTRY_EX(
+		/*type*/     CPU_MZ80,
+		/*freq*/     SEGA_G80_CPU_HZ,
+		/*div*/      1,
+		/*ipf*/      1,
+		/*int type*/ INT_TYPE_INT,
+		/*int cb*/   &sega_interrupt,
+		/*r8*/       SegaRead,
+		/*w8*/       SegaWrite,
+		/*pr*/       USBPortRead,
+		/*pw*/       StarTrekPortWrite,
+		/*r16*/      nullptr,
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
+	),
+	AAE_CPU_NONE_ENTRY(),	// two more 8035s are not listed here: the speech board's (sndhrdwr/segaspeech.cpp) and the Universal Sound Board's (sndhrdwr/segausb.cpp); see "The sound CPUs" above init_spacfury
+	AAE_CPU_NONE_ENTRY(),
+	AAE_CPU_NONE_ENTRY()
+)
+
+AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT | ORIENTATION_FLIP_Y)
+AAE_DRIVER_SCREEN(1024, 768, 511, 1536, 552, 1464)
+AAE_DRIVER_RASTER_NONE()
+AAE_DRIVER_HISCORE_NONE()
+AAE_DRIVER_VECTORRAM(0, 0)
+AAE_DRIVER_NVRAM_NONE()
+AAE_DRIVER_LAYOUT_NONE()
+AAE_DRIVER_CLONE_OF("startrek")
+AAE_DRIVER_END()
+
 // Space Fury (Revision C)
 AAE_DRIVER_BEGIN(drv_spacfury, "spacfury", "Space Fury (Revision C)")
 AAE_DRIVER_ROM(rom_spacfury)
@@ -1379,9 +1568,9 @@ AAE_DRIVER_SAMPLES(spacfury_samples, 65)
 AAE_DRIVER_ART(spacfuryart)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1391,7 +1580,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       SpacfuryPortRead,
 		/*pw*/       SpacfuryPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),	// the speech board's 8035 is not listed here: it runs inside sndhrdwr/segaspeech.cpp (see "The sound CPUs" above init_spacfury)
 	AAE_CPU_NONE_ENTRY(),
@@ -1416,9 +1606,9 @@ AAE_DRIVER_SAMPLES(spacfury_samples, 65)
 AAE_DRIVER_ART(spacfuryart)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1428,7 +1618,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       SpacfuryPortRead,
 		/*pw*/       SpacfuryPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),	// the speech board's 8035 is not listed here: it runs inside sndhrdwr/segaspeech.cpp (see "The sound CPUs" above init_spacfury)
 	AAE_CPU_NONE_ENTRY(),
@@ -1454,9 +1645,9 @@ AAE_DRIVER_SAMPLES(spacfury_samples, 65)
 AAE_DRIVER_ART(spacfuryart)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1466,7 +1657,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       SpacfuryPortRead,
 		/*pw*/       SpacfuryPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),	// the speech board's 8035 is not listed here: it runs inside sndhrdwr/segaspeech.cpp (see "The sound CPUs" above init_spacfury)
 	AAE_CPU_NONE_ENTRY(),
@@ -1492,9 +1684,9 @@ AAE_DRIVER_SAMPLES(elim_samples, 65)
 AAE_DRIVER_ART(elim2art)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1504,7 +1696,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       Elim2PortRead,
 		/*pw*/       ElimPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),
 	AAE_CPU_NONE_ENTRY(),
@@ -1530,9 +1723,9 @@ AAE_DRIVER_SAMPLES(elim_samples, 65)
 AAE_DRIVER_ART(elim2art)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1542,7 +1735,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       Elim2PortRead,
 		/*pw*/       ElimPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),
 	AAE_CPU_NONE_ENTRY(),
@@ -1568,9 +1762,9 @@ AAE_DRIVER_SAMPLES(elim_samples, 65)
 AAE_DRIVER_ART(elim2art)
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1580,7 +1774,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       Elim2PortRead,
 		/*pw*/       ElimPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),
 	AAE_CPU_NONE_ENTRY(),
@@ -1606,9 +1801,9 @@ AAE_DRIVER_SAMPLES(elim_samples, 65)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1618,7 +1813,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       Elim4PortRead,
 		/*pw*/       ElimPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),
 	AAE_CPU_NONE_ENTRY(),
@@ -1644,9 +1840,9 @@ AAE_DRIVER_SAMPLES(elim_samples, 65)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
-	AAE_CPU_ENTRY(
+	AAE_CPU_ENTRY_EX(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3000000,
+		/*freq*/     SEGA_G80_CPU_HZ,
 		/*div*/      1,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,
@@ -1656,7 +1852,8 @@ AAE_DRIVER_CPUS(
 		/*pr*/       Elim4PortRead,
 		/*pw*/       ElimPortWrite,
 		/*r16*/      nullptr,
-		/*w16*/      nullptr
+		/*w16*/      nullptr,
+		/*post*/     &segag80_post_cpu_init	// the CPU board's wait states
 	),
 	AAE_CPU_NONE_ENTRY(),
 	AAE_CPU_NONE_ENTRY(),
@@ -1676,6 +1873,8 @@ AAE_DRIVER_END()
 AAE_REGISTER_DRIVER(drv_zektor)
 AAE_REGISTER_DRIVER(drv_tacscan)
 AAE_REGISTER_DRIVER(drv_startrek)
+AAE_REGISTER_DRIVER(drv_galkon)
+AAE_REGISTER_DRIVER(drv_atvector)
 AAE_REGISTER_DRIVER(drv_spacfury)
 AAE_REGISTER_DRIVER(drv_spacfura)
 AAE_REGISTER_DRIVER(drv_spacfurb)

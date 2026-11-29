@@ -913,7 +913,7 @@ INPUT_PORTS_END
 	AAE_DRIVER_CPUS(
 		AAE_CPU_ENTRY(
 			/*type*/     CPU_8080,
-			/*freq*/     2000000,
+			/*freq*/     19968000 / 10,
 			/*div*/      100,
 			/*ipf*/      2,
 			/*int type*/ INT_TYPE_INT,
@@ -950,7 +950,7 @@ INPUT_PORTS_END
 	AAE_DRIVER_CPUS(
 		AAE_CPU_ENTRY(
 			/*type*/     CPU_8080,
-			/*freq*/     2000000,
+			/*freq*/     19968000 / 10,
 			/*div*/      100,
 			/*ipf*/      2,
 			/*int type*/ INT_TYPE_INT,
@@ -987,7 +987,7 @@ INPUT_PORTS_END
 	AAE_DRIVER_CPUS(
 		AAE_CPU_ENTRY(
 			/*type*/     CPU_8080,
-			/*freq*/     2000000,
+			/*freq*/     19968000 / 10,
 			/*div*/      100,
 			/*ipf*/      2,
 			/*int type*/ INT_TYPE_INT,
@@ -1029,7 +1029,7 @@ AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_8080,
-		/*freq*/     2000000,
+		/*freq*/     19968000 / 10,
 		/*div*/      100,
 		/*ipf*/      2,
 		/*int type*/ INT_TYPE_INT,
@@ -1066,7 +1066,7 @@ AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_8080,
-		/*freq*/     2000000,
+		/*freq*/     19968000 / 10,
 		/*div*/      100,
 		/*ipf*/      2,
 		/*int type*/ INT_TYPE_INT,
@@ -1104,7 +1104,7 @@ AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_8080,
-		/*freq*/     2000000,
+		/*freq*/     19968000 / 10,
 		/*div*/      100,
 		/*ipf*/      2,
 		/*int type*/ INT_TYPE_INT,
@@ -1288,7 +1288,7 @@ AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_8080,
-		/*freq*/     2000000,
+		/*freq*/     19968000 / 10,
 		/*div*/      100,
 		/*ipf*/      2,
 		/*int type*/ INT_TYPE_INT,

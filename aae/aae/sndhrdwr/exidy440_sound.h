@@ -21,7 +21,7 @@
 #include "deftypes.h"   // UINT8
 
 // ---- Lifecycle -------------------------------------------------------------
-// clock_hz is the CVSD sample / FCLK rate (vertigo: 1 MHz / 16 = 62500).
+// clock_hz is the CVSD sample / FCLK rate (vertigo: 12.9792 MHz / 256 = 50700).
 void  exidy440_sound_init(int clock_hz);
 void  exidy440_sound_reset(void);
 void  exidy440_sound_stop(void);

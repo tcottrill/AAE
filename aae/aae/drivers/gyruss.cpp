@@ -12,7 +12,7 @@
 //==========================================================================
 // Gyruss (Konami, 1983).
 //   CPU0  Z80   main      @ 3.072 MHz   (NMI/frame, gated by c180)
-//   CPU1  M6809 sprites   @ 2.0   MHz   (konami1-encrypted, 256 scanline IRQs)
+//   CPU1  M6809 sprites   @ 18.432MHz/12   (konami1-encrypted, 256 scanline IRQs)
 //   CPU2  Z80   audio     @ 3.579 MHz   (drives 5x AY-3-8910, IRQ from main)
 //   CPU3  i8039 SFX       @ 8MHz/15     (DAC channel, IRQ from audio Z80)
 // Raster video: 8x8 chars (REGION_GFX1) + 8x16 sprites (REGION_GFX2, 4bpp),
@@ -567,7 +567,7 @@ AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(CPU_MZ80, 3072000, 100, 1, INT_TYPE_NMI, &gyruss_main_interrupt,
 		GyrussMainRead, GyrussMainWrite, nullptr, nullptr, nullptr, nullptr),
 	// CPU1: M6809 sprite CPU (konami1-encrypted; opcode base set in post_init)
-	AAE_CPU_ENTRY_EX(CPU_M6809, 2000000, 400, 256, INT_TYPE_INT, &gyruss_6809_interrupt,
+	AAE_CPU_ENTRY_EX(CPU_M6809, 18432000 / 12, 400, 256, INT_TYPE_INT, &gyruss_6809_interrupt,
 		Gyruss6809Read, Gyruss6809Write, nullptr, nullptr, nullptr, nullptr, &gyruss_6809_post_init),
 	//AAE_CPU_NONE_ENTRY(),
 

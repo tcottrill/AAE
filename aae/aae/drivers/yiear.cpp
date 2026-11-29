@@ -641,7 +641,7 @@ AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_M6809,
-		/*freq*/     1152000,
+		/*freq*/     18432000 / 12,
 		/*div*/      100,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_INT,

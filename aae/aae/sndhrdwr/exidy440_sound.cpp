@@ -207,12 +207,11 @@ void exidy440_sound_init(int clock_hz)
     {
         stream_start(g_stream_ch, 0, 16, fps, true);   // 16-bit, stereo
         // Declare the native rate as an EXACT multiple of fps (== the frames we
-        // push per update). If we passed the raw FCLK (62500, not a multiple of
-        // 60), the mixer would consume BUFFER_SIZE*step = 1041.67 frames/frame
-        // against a 1041-frame buffer and wrap mid-frame -> a 60 Hz crackle.
-        // Quantizing (matches namco.cpp's emulation_rate = buffer_len*fps) makes
-        // consumption land exactly on the buffer boundary. The ~0.06% pitch shift
-        // (62460 vs 62500) is inaudible.
+        // push per update). A raw FCLK that is not a multiple of fps would make
+        // the mixer consume a fractional frame count against a whole-frame buffer
+        // and wrap mid-frame -> a 60 Hz crackle. Quantizing (matches namco.cpp's
+        // emulation_rate = buffer_len*fps) makes consumption land exactly on the
+        // buffer boundary. Vertigo's 50700 Hz divides by 60 exactly (845).
         stream_set_native_rate(g_stream_ch, samples_per_frame * fps);
     }
     else
@@ -226,7 +225,7 @@ void exidy440_sound_init(int clock_hz)
 
 void exidy440_sound_reset(void)
 {
-    exidy440_sound_init(sound_clock ? sound_clock : 62500);
+    exidy440_sound_init(sound_clock ? sound_clock : 50700);
 }
 
 void exidy440_sound_stop(void)

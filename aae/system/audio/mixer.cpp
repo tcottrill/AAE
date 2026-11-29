@@ -342,6 +342,10 @@ struct StreamQueue {
 	std::deque<std::vector<uint8_t>> frames;
 	std::vector<std::vector<uint8_t>> spare;
 	size_t unsignaled = 0;   // trailing frames written since the last mixer_update
+	// True while the channel buffer holds the frame dequeued for THIS mix pass.
+	// The mix loop then holds the last sample when it is asked for more than
+	// the buffer has, instead of wrapping to sample 0 (see the mix loop).
+	bool fresh = false;
 	void clear()
 	{
 		while (!frames.empty()) {
@@ -349,6 +353,7 @@ struct StreamQueue {
 			frames.pop_front();
 		}
 		unsignaled = 0;
+		fresh = false;
 	}
 };
 static StreamQueue g_streamQ[MAX_CHANNELS];
@@ -1298,6 +1303,23 @@ static void mixer_update_internal()
 				// step_q32 == (1<<32) is the native-rate fast path; non-unity step means
 				// the channel is doing inline resampling (e.g. 96k chip -> 44.1k system).
 				uint32_t idx = static_cast<uint32_t>(ch.pos_q32 >> 32);
+				const bool isStream = (ch.stream_type == static_cast<int>(SoundState::Stream));
+				// A stream buffer is one frame of audio, floor(rate / fps) long.
+				// On a frame that mixes N+1 samples (rate % fps != 0: 44100/40,
+				// 48000/57...) or when the declared native rate runs a little
+				// ahead of what is pushed, the read reaches the end of the buffer
+				// before the frame is done. Wrapping there replays sample 0 of the
+				// same frame - one stale sample, an audible tick, many times a
+				// second. Hold the last sample instead and leave the position
+				// where it is, so the next frame starts at its own first sample
+				// (stream_reanchor_locked keeps only the sub-sample remainder).
+				// Only for a buffer dequeued this pass: with no new frame the
+				// channel keeps looping its current buffer, as before.
+				bool hold = false;
+				if (idx >= totalFrames && isStream && g_streamQ[chan].fresh) {
+					hold = true;
+					idx = totalFrames - 1;
+				}
 				if (idx >= totalFrames) {
 					if (!ch.looping) {
 						// Data can run out while a release fade is mid-walk
@@ -1326,14 +1348,13 @@ static void mixer_update_internal()
 				// buffer boundary (idx == totalFrames - 1) lives in a buffer we don't have
 				// yet -- sample-and-hold avoids click without needing 1-frame lookahead.
 				// For looping WAV samples the seam IS the loop point, so wrap to frame 0.
-				const bool isStream = (ch.stream_type == static_cast<int>(SoundState::Stream));
 				uint32_t nidx;
 				if (idx + 1 < totalFrames)        nidx = idx + 1;
 				else if (isStream)                nidx = idx;
 				else if (ch.looping)              nidx = 0;
 				else                              nidx = idx;
 
-				const int32_t frac_q15 = static_cast<int32_t>((ch.pos_q32 >> 17) & 0x7FFF);
+				const int32_t frac_q15 = hold ? 0 : static_cast<int32_t>((ch.pos_q32 >> 17) & 0x7FFF);
 
 				// Read the two frames that bracket the fractional position.
 				int32_t aL = 0, aR = 0, bL = 0, bR = 0;
@@ -1397,7 +1418,7 @@ static void mixer_update_internal()
 					}
 				}
 
-				ch.pos_q32 += ch.step_q32;
+				if (!hold) ch.pos_q32 += ch.step_q32;
 				++it;
 			}
 		}
@@ -2378,6 +2399,7 @@ static void stream_seal_frames_locked()
 static void stream_dequeue_locked(int chanid)
 {
 	auto& q = g_streamQ[chanid];
+	q.fresh = false;
 	if (q.frames.empty()) return;
 	std::vector<uint8_t> buf = std::move(q.frames.front());
 	q.frames.pop_front();
@@ -2391,10 +2413,12 @@ static void stream_dequeue_locked(int chanid)
 			std::memcpy(sample->data16.get(), buf.data(), sample->dataSize);
 			g_streamAA[chanid].process16(sample->data16.get(), sample->sampleCount, sample->fx.channels);
 			stream_reanchor_locked(ch, *sample);
+			q.fresh = true;
 		} else if (sample->data8) {
 			std::memcpy(sample->data8.get(), buf.data(), sample->dataSize);
 			g_streamAA[chanid].process8(sample->data8.get(), sample->sampleCount, sample->fx.channels);
 			stream_reanchor_locked(ch, *sample);
+			q.fresh = true;
 		}
 	}
 	q.spare.push_back(std::move(buf));

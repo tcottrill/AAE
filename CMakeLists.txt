@@ -10,7 +10,7 @@
 # Source lists below are copy-pasted out of aae/aae_core.vcxproj (90 files,
 # 86 plus machine_state.cpp added in Task 6, plus cpu_code/ccpu.cpp moved in
 # from aae.vcxproj in a later task - see the notes above AAE_CORE_SOURCES) and
-# aae/aae.vcxproj (47 files) - NOT globbed. A file(GLOB) would silently
+# aae/aae.vcxproj - NOT globbed. A file(GLOB) would silently
 # let new files join whichever target picked them up first and the core/exe
 # split (the whole point of Phase 1-2's compiler-enforced boundary) would
 # drift without anyone noticing. If you add a source file, add it to the
@@ -217,9 +217,9 @@ if(NOT _aae_core_count EQUAL 128)
 endif()
 
 # -----------------------------------------------------------------------------
-# aae (executable): 47 files from aae/aae.vcxproj's <ClCompile> list, split
+# aae (executable): the files of aae/aae.vcxproj's <ClCompile> list, split
 # into a platform-neutral part and a per-OS backend part. (cpu_code/ccpu.cpp
-# used to be the 48th; it moved to AAE_CORE_SOURCES - see the note there.)
+# used to be one of them; it moved to AAE_CORE_SOURCES - see the note there.)
 #
 # The split point is "does this file #include a Windows-only header
 # unconditionally (no #ifdef guard)". Verified file-by-file against the
@@ -319,6 +319,7 @@ if(WIN32)
         aae/system/input/device_names.cpp
         aae/system/input/Joystick.cpp
         aae/system/input/pad_map.cpp
+        aae/system/input/pad_db.cpp
         aae/system/audio/xaudio2_backend.cpp
         aae/system/audio/wav_writer.cpp
         aae/system/audio/audio_3d.cpp
@@ -390,8 +391,8 @@ elseif(UNIX AND NOT APPLE)
     #   pad_map.cpp       - pure gamepad-normalization logic (chord masks,
     #                       combo hold counters) shared with the Windows
     #                       Joystick.cpp; evdev_joystick.cpp's chord path.
-    #   pad_db.cpp        - SDL gamepad database lookup + Linux automapper for
-    #                       evdev_joystick.cpp (Linux only; no OS headers).
+    #   pad_db.cpp        - SDL gamepad database lookup + Linux automapper; no
+    #                       OS headers. Shared with the Windows Joystick.cpp.
     set(AAE_LINUX_EXTRA_SOURCES
         aae/system/audio/voice_mixer.cpp
         aae/system/audio/linux/audio_3d_null.cpp
@@ -543,8 +544,8 @@ endif()
 list(LENGTH AAE_COMMON_SOURCES _aae_common_count)
 list(LENGTH AAE_PLATFORM_SOURCES _aae_platform_count)
 math(EXPR _aae_exe_count "${_aae_common_count} + ${_aae_platform_count}")
-if(WIN32 AND NOT _aae_exe_count EQUAL 64)
-    message(FATAL_ERROR "aae executable source count is ${_aae_exe_count} (common=${_aae_common_count} + platform=${_aae_platform_count}), expected 64 on Windows - it has drifted from aae/aae.vcxproj's <ClCompile> list. Anything that moves between aae.vcxproj and aae_core.vcxproj must move between AAE_COMMON_SOURCES and AAE_CORE_SOURCES here too.")
+if(WIN32 AND NOT _aae_exe_count EQUAL 66)
+    message(FATAL_ERROR "aae executable source count is ${_aae_exe_count} (common=${_aae_common_count} + platform=${_aae_platform_count}), expected 66 on Windows - it has drifted from aae/aae.vcxproj's <ClCompile> list. Anything that moves between aae.vcxproj and aae_core.vcxproj must move between AAE_COMMON_SOURCES and AAE_CORE_SOURCES here too.")
 endif()
 
 # =============================================================================
@@ -892,7 +893,7 @@ set(AAE_VK_SHADERS
 )
 
 find_program(AAE_GLSLC NAMES glslc
-             HINTS "${CMAKE_CURRENT_SOURCE_DIR}/aae/tools"
+             HINTS "${CMAKE_CURRENT_SOURCE_DIR}/tools"
              DOC "glslc (Vulkan SDK) - compiles shaders/vk/*.{vert,frag} to SPIR-V")
 
 if(AAE_GLSLC)

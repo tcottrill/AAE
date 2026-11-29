@@ -58,6 +58,11 @@
 // 9/12/25 Finally fixed the DD and FD opcode cycle counting. Now passes all ZexDoc, finally!!.
 // 03/04/26  Added a function callback and made changes to support Z80 daisy chaining for Cosmic Chasm.
 // This doesn't affect the normal usage.
+// 11/29/26 Added wait states: set_wait_states(mem, m1) adds extra T-states to every memory cycle (opcode fetch, operand,
+// read, write; not I/O or interrupt acknowledge) and includes them in the cycles mz80step()/mz80exec() return.
+// Default is 0,0 so nothing changes for the other drivers. The Sega G80 vector games use 2,2 with the Z80 at 15.46848 MHz / 4.
+// Not-taken JR/JP/CALL now count the operand bytes they step over as memory cycles (SkipOperand), and HALT counts
+// its NOP fetch, both for the wait states only. Opcode fetches go through FetchOpcode() so M1 can be charged separately.
 // 
 //Most of my code verification is with:
 //[superzazu / z80](https://github.com/superzazu/z80)
@@ -176,6 +181,19 @@ public:
 	// fetching through the memory handlers.
 	void   set_opcode_base(uint8_t* base) { m_opcode_base = base; }
 
+	// Wait states: extra T-states the board's WAIT generator adds to every
+	// memory cycle (MREQ low, not refresh). 'mem' is charged for each memory
+	// read, write and operand fetch; 'm1' for each opcode fetch (the first
+	// byte, the opcode after each CB/DD/ED/FD prefix, and every HALT NOP).
+	// I/O and interrupt acknowledge cycles are not charged. The extra cycles
+	// are part of what mz80step()/mz80exec() return. Default 0,0: none.
+	// Sega G80: 2,2 at 15.46848 MHz / 4 (MAME segag80v.cpp init_waitstates,
+	// MiSTer segag80v_cpu.sv). Call through cpu_set_wait_states() in
+	// cpu_control, not directly.
+	void   set_wait_states(int mem, int m1) { m_wait_mem = mem; m_wait_m1 = m1; }
+	// The wait-state cycles in the last mz80step()'s return value.
+	int    last_wait_cycles() const { return m_wait_acc; }
+
 	std::function<void()> reti_hook;  // optional: notify external daisy-chained device on RETI
 
 	// Optional callback invoked at the moment IM2 actually takes an interrupt
@@ -269,6 +287,11 @@ private:
 	// Separate instruction-fetch buffer; null means fetch through the normal
 	// memory handlers. See set_opcode_base().
 	uint8_t* m_opcode_base = nullptr;
+	// Wait states (set_wait_states): per memory cycle, per opcode fetch, and
+	// the total collected during the instruction mz80step() is running.
+	int m_wait_mem = 0;
+	int m_wait_m1 = 0;
+	int m_wait_acc = 0;
 	int cCycles;
 
 	uint16_t z80pc;
@@ -305,6 +328,8 @@ private:
 	//Memory Accessors
 	uint8_t ImmedByte();
 	UINT16 ImmedWord();
+	uint8_t FetchOpcode();        // ImmedByte as an M1 cycle (wait states)
+	void    SkipOperand(int n);   // step PC over n operand bytes the Z80 still reads
 
 	int cpu_num;
 

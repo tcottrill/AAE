@@ -54,9 +54,12 @@ namespace fehist {
 	// or the path is empty.
 	void load_async(const char* path, const std::vector<std::string>& wanted);
 
-	// The entry for a driver, or failing that for its parent set (parentName
-	// may be nullptr). nullptr if there is none, or the file is still being
-	// read. The pointer stays valid for the life of the program.
+	// The entry for a driver (parentName may be nullptr). Lookup order: the
+	// driver's own history.xml entry, then a built-in entry for the driver
+	// (homebrew games history.xml does not know, e.g. galkon, atvector), then
+	// the parent set's history.xml entry. nullptr if there is none, or the
+	// file is still being read. The pointer stays valid for the life of the
+	// program.
 	const Entry* find(const char* driverName, const char* parentName);
 
 	// True once a load has finished (whether or not the file was found).

@@ -146,8 +146,25 @@ uint8_t cpu_z80::ImmedByte()
 {
 	//return m_rgbMemory[z80pc++];
 	const uint16_t addr = z80pc++;
-	if (m_opcode_base) return m_opcode_base[addr];
+	if (m_opcode_base) { m_wait_acc += m_wait_mem; return m_opcode_base[addr]; }
 	return mz80GetMemory(addr);
+}
+
+// An opcode fetch (M1 cycle): the same read, charged the M1 wait states in
+// place of the memory-cycle ones. See set_wait_states().
+uint8_t cpu_z80::FetchOpcode()
+{
+	const uint8_t b = ImmedByte();
+	m_wait_acc += m_wait_m1 - m_wait_mem;
+	return b;
+}
+
+// A branch not taken: the Z80 still reads the operand bytes it steps over,
+// so they are memory cycles for the wait states.
+void cpu_z80::SkipOperand(int n)
+{
+	z80pc += n;
+	m_wait_acc += n * m_wait_mem;
 }
 
 UINT16 cpu_z80::ImmedWord()
@@ -160,7 +177,7 @@ UINT16 cpu_z80::ImmedWord()
 	const uint16_t lo = z80pc++;
 	const uint16_t hi = z80pc++;
 	uint8_t a, b;
-	if (m_opcode_base) { a = m_opcode_base[lo]; b = m_opcode_base[hi]; }
+	if (m_opcode_base) { a = m_opcode_base[lo]; b = m_opcode_base[hi]; m_wait_acc += 2 * m_wait_mem; }
 	else               { a = mz80GetMemory(lo); b = mz80GetMemory(hi); }
 	return static_cast<uint16_t>((b << 8) | a);
 }
@@ -221,6 +238,8 @@ UINT8 cpu_z80::mz80GetMemory(uint16_t addr)
 {
 	MemoryReadByte* MemRead = z80MemoryRead;
 
+	m_wait_acc += m_wait_mem;
+
 	while (MemRead->lowAddr != 0xffffffff)
 	{
 		if (addr >= MemRead->lowAddr && addr <= MemRead->highAddr)
@@ -237,6 +256,8 @@ UINT8 cpu_z80::mz80GetMemory(uint16_t addr)
 void cpu_z80::mz80PutMemory(uint16_t addr, uint8_t byte)
 {
 	MemoryWriteByte* MemWrite = z80MemoryWrite;
+
+	m_wait_acc += m_wait_mem;
 
 	while (MemWrite->lowAddr != 0xffffffff)
 	{
@@ -693,6 +714,11 @@ unsigned cpu_z80::mz80step()
 {
 	unsigned cyc = 0;
 
+	// Wait states of this step's memory cycles (set_wait_states); anything a
+	// host read or wrote through mz80GetMemory/mz80PutMemory between steps is
+	// dropped here.
+	m_wait_acc = 0;
+
 	// EI acceptance shadow: EI already set IFF1/IFF2 (hardware-accurate); this
 	// counter only holds off interrupt ACCEPTANCE until after the instruction
 	// following EI. It must NOT set the flags itself -- an NMI can dispatch
@@ -720,12 +746,13 @@ unsigned cpu_z80::mz80step()
 
 	if (m_fHalt)
 	{
+		m_wait_acc += m_wait_m1;             // HALT keeps fetching NOPs
 		cyc += exec_opcode(0x00);
 	}
 	else
 	{
 		z80ppc = z80pc;
-		const uint8_t bOpcode = ImmedByte();
+		const uint8_t bOpcode = FetchOpcode();
 		//LOG_INFO("OPCode here %x %x pc:%x", m_rgbMemory[z80pc + 1], m_rgbMemory[z80pc + 2], z80pc);
 		cyc += exec_opcode(bOpcode);
 	}
@@ -740,6 +767,8 @@ unsigned cpu_z80::mz80step()
 		mz80int_dispatch();                  // adds to cCycles internally
 		cyc += (cCycles - before);
 	}
+
+	cyc += m_wait_acc;
 
 	dwElapsedTicks += cyc;
 	if (dwElapsedTicks > 0xfffffff) dwElapsedTicks = 0;
@@ -2195,7 +2224,7 @@ int cpu_z80::Jr0(int f) {
 	}
 	else
 	{
-		AdjustPC(1);
+		SkipOperand(1);
 		return 0;
 	}
 }
@@ -2204,7 +2233,7 @@ int cpu_z80::Jr1(int f)
 {
 	if (f)
 	{
-		AdjustPC(1);
+		SkipOperand(1);
 		return 0;
 	}
 	else
@@ -2225,7 +2254,7 @@ int cpu_z80::Call0(int f)
 	}
 	else
 	{
-		AdjustPC(2);
+		SkipOperand(2);
 		return 0;
 	}
 }
@@ -2234,7 +2263,7 @@ int cpu_z80::Call1(int f)
 {
 	if (f)
 	{
-		AdjustPC(2);
+		SkipOperand(2);
 		return 0;
 	}
 	else
@@ -2255,7 +2284,7 @@ int cpu_z80::Jp0(int f)
 	}
 	else
 	{
-		AdjustPC(2);
+		SkipOperand(2);
 		return 0;
 	}
 }
@@ -2264,7 +2293,7 @@ int cpu_z80::Jp1(int f)
 {
 	if (f)
 	{
-		AdjustPC(2);
+		SkipOperand(2);
 		return 0;
 	}
 	else
@@ -2286,7 +2315,7 @@ void cpu_z80::Rst(uint16_t wAddr)
  */
 
 int cpu_z80::HandleCB() {
-	const uint8_t bOpcode = ImmedByte();
+	const uint8_t bOpcode = FetchOpcode();
 	IncR();
 
 	switch (bOpcode)
@@ -3342,7 +3371,7 @@ int cpu_z80::HandleDD()
 	uint16_t wAddr;
 	uint16_t wTemp;
 
-	const uint8_t bOpcode = ImmedByte();
+	const uint8_t bOpcode = FetchOpcode();
 
 	IncR();
 
@@ -3707,7 +3736,7 @@ int cpu_z80::HandleDD()
  * ***************************************************************************
  */
 void cpu_z80::HandleED() {
-	const uint8_t bOpcode = ImmedByte();
+	const uint8_t bOpcode = FetchOpcode();
 	IncR();
 
 	switch (bOpcode)
@@ -4376,7 +4405,7 @@ uint16_t cpu_z80::IndirectIY()
 int cpu_z80::HandleFD() {
 	uint16_t wAddr;
 	uint16_t wTemp;
-	const uint8_t bOpcode = ImmedByte();
+	const uint8_t bOpcode = FetchOpcode();
 
 	IncR();
 

@@ -281,7 +281,10 @@ WRITE_HANDLER(irqclr)
 // game pass past 12 IRQs. An earlier 180 Hz setting only approximated that
 // stretch; measured against the Star Wars disassembly's emulator twin, 246 Hz
 // here gives the same passes per second and vector draw times, scene for
-// scene. The scheduler no longer injects this (CPU0 now runs with ipf 0 /
+// scene. Six IRQs is 41.02 pictures a second at most (MAME: CLOCK_3KHZ / 12 /
+// 6), and DOVG reads the yoke and moves the gunsight on every one, so the
+// entries present at 40 fps. (They were 30, which showed about three redraws
+// in four.) The scheduler no longer injects this (CPU0 now runs with ipf 0 /
 // no int callback - see the driver entries below), so a real timer drives
 // the IRQ line instead, held until irqclr() above clears it. The IRQ is
 // timer-driven so frame rate does not affect game speed.
@@ -478,10 +481,15 @@ void run_starwars()
 
 	const float target = (sw_fuzz_game && config.starwars_fuzz) ? sw_fuzz_target() : 0.0f;
 
-	// One-pole smoothing. The game's counters step coarsely at 30Hz, so a fast
-	// attack keeps the flash punchy while a slower release makes the fade-out
-	// read smoothly instead of stair-stepping.
-	const float k = (target > sw_fuzz_level) ? 0.55f : 0.22f;
+	// One-pole smoothing. The game's counters step coarsely (a game frame is
+	// 12 IRQs, about 20 a second), so a fast attack keeps the flash punchy
+	// while a slower release makes the fade-out read smoothly instead of
+	// stair-stepping. The two constants were tuned as per-frame steps at
+	// 30 fps (0.55 attack, 0.22 release); they are converted to this driver's
+	// frame rate so the fade takes the same time.
+	static const float k_attack  = 1.0f - powf(1.0f - 0.55f, 30.0f / (float)Machine->gamedrv->fps);
+	static const float k_release = 1.0f - powf(1.0f - 0.22f, 30.0f / (float)Machine->gamedrv->fps);
+	const float k = (target > sw_fuzz_level) ? k_attack : k_release;
 	sw_fuzz_level += (target - sw_fuzz_level) * k;
 	if (sw_fuzz_level < 0.002f) sw_fuzz_level = 0.0f;
 
@@ -999,7 +1007,7 @@ AAE_DRIVER_CPUS(
 	AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(30, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)
+AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)   // VGGO at most every 6 IRQs (41.02 Hz), see starwars_irq_gen
 //AAE_DRIVER_SCREEN(1024, 768, 0, 285, 0, 280)
 AAE_DRIVER_SCREEN(1024, 768, 0, 250, 0, 280)
 AAE_DRIVER_RASTER_NONE()
@@ -1038,7 +1046,7 @@ AAE_DRIVER_CPUS(
 	AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(30, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)
+AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)   // VGGO at most every 6 IRQs (41.02 Hz), see starwars_irq_gen
 //AAE_DRIVER_SCREEN(1024, 768, 0, 285, 0, 280)
 AAE_DRIVER_SCREEN(1024, 768, 0, 250, 0, 280)
 
@@ -1081,7 +1089,7 @@ AAE_DRIVER_CPUS(
 	AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(30, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)
+AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)   // VGGO at most every 6 IRQs (41.02 Hz), see starwars_irq_gen
 AAE_DRIVER_SCREEN(1024, 768, 0, 250, 0, 280)
 
 AAE_DRIVER_RASTER_NONE()
@@ -1121,7 +1129,7 @@ AAE_DRIVER_CPUS(
 	AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(30, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)
+AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)   // VGGO at most every 6 IRQs (41.02 Hz), see starwars_irq_gen
 //AAE_DRIVER_SCREEN(1024, 768, 0, 281, 0, 280)
 AAE_DRIVER_SCREEN(1024, 768, 0, 250, 0, 280)
 
@@ -1161,7 +1169,7 @@ AAE_CPU_NONE_ENTRY(),
 AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(30, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)
+AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR, ORIENTATION_DEFAULT)   // VGGO at most every 6 IRQs (41.02 Hz), see starwars_irq_gen
 AAE_DRIVER_SCREEN(1024, 768, 0, 250, 0, 280)
 
 AAE_DRIVER_RASTER_NONE()

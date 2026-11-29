@@ -1561,7 +1561,7 @@ INPUT_PORTS_END
 // Color table: 64 char sets x 4 + 64 sprite sets x 4 = 512 entries.
 // Total palette entries: 32.
 //
-// Both CPUs run at 1.1 MHz.
+// Both CPUs run at 18.432 MHz / 12 = 1.536 MHz.
 // cpu_slices = 100 for tight dual-CPU synchronization (matches MAME original).
 //
 // superpac / superpcm:
@@ -1731,11 +1731,11 @@ AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
     AAE_CPU_ENTRY(
-        CPU_M6809, 1100000, 100, 1, INT_TYPE_INT, &superpac_interrupt_1,
+        CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &superpac_interrupt_1,
         pacnpal_readmem_cpu1, pacnpal_writemem_cpu1, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_ENTRY(
-        CPU_M6809, 1100000, 100, 1, INT_TYPE_INT, &superpac_interrupt_2,
+        CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &superpac_interrupt_2,
         pacnpal_readmem_cpu2, pacnpal_writemem_cpu2, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_NONE_ENTRY(),
@@ -1762,11 +1762,11 @@ AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
 AAE_CPU_ENTRY(
-CPU_M6809, 1100000, 100, 1, INT_TYPE_INT, &superpac_interrupt_1,
+CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &superpac_interrupt_1,
 pacnpal_readmem_cpu1, pacnpal_writemem_cpu1, nullptr, nullptr, nullptr, nullptr
 ),
 AAE_CPU_ENTRY(
-CPU_M6809, 1100000, 100, 1, INT_TYPE_INT, &superpac_interrupt_2,
+CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &superpac_interrupt_2,
 pacnpal_readmem_cpu2, pacnpal_writemem_cpu2, nullptr, nullptr, nullptr, nullptr
 ),
 AAE_CPU_NONE_ENTRY(),

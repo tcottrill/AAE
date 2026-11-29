@@ -631,6 +631,22 @@ void memory_set_opcode_base(int cpunum, unsigned char* base)
 	}
 }
 
+// Wait states of a Z80 (cpu_z80::set_wait_states). The core adds them to the
+// cycles each instruction returns, so the scheduler, the timers and
+// cpu_getcycles see them as ordinary CPU cycles. Call AFTER the CPU has been
+// created by init_z80: from the driver's post_cpu_init hook.
+void cpu_set_wait_states(int cpunum, int mem, int m1)
+{
+	if (cpunum < 0 || cpunum >= MAX_CPU) return;
+	if (Machine->gamedrv->cpu[cpunum].cpu_type == CPU_MZ80 && m_cpu_z80[cpunum])
+	{
+		m_cpu_z80[cpunum]->set_wait_states(mem, m1);
+		LOG_INFO("CPU %d: Z80 wait states %d per memory cycle, %d per opcode fetch", cpunum, mem, m1);
+	}
+	else
+		LOG_ERROR("cpu_set_wait_states: CPU %d is not a created Z80", cpunum);
+}
+
 //***************************************************************************
 int cpu_getiloops(void)
 {

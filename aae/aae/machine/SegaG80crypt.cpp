@@ -346,6 +346,9 @@ void sega_security(int chip)
 
 	switch (chip)
 	{
+	case 0:
+		sega_decrypt = sega_decrypt0;	/* homebrew with no security chip (galkon, atvector) */
+		break;
 	case 62:
 		sega_decrypt = sega_decrypt62;
 		break;

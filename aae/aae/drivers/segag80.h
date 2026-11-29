@@ -27,6 +27,7 @@ int init_spacfury();
 int init_tacscan();
 int init_zektor();
 int init_startrek();
+int init_startrek_homebrew();
 int init_elim2();
 int init_elim4();
 

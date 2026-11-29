@@ -509,7 +509,7 @@ AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_68000,
-		/*freq*/     6000000,
+		/*freq*/     12096000 / 2,
 		/*div*/      100,
 		/*ipf*/      4,
 		/*int type*/ INT_TYPE_68K1,

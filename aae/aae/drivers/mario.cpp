@@ -11,8 +11,8 @@
 // THE CODE BELOW IS FROM MAME and COPYRIGHT the MAME TEAM.
 //==========================================================================
 // Mario Bros. (Nintendo, 1983).  Original MAME driver by Mirko Buffoni.
-//   CPU0  Z80    main   @ 3.072 MHz  (NMI/frame, gated by 7e84)
-//   CPU1  i8039  sound  @ 730 kHz    (tunes + software DAC; EXT IRQ = death)
+//   CPU0  Z80    main   @ 4 MHz      (NMI/frame, gated by 7e84)
+//   CPU1  i8039  sound  @ 11MHz/15   (tunes + software DAC; EXT IRQ = death)
 // Discrete ice/coin/skid effects and the run samples are WAVs (mario.zip).
 // Raster video: 512 8x8 chars (banked, REGION_GFX1) 2bpp + 256 16x16
 // sprites (REGION_GFX2) 3bpp, vertical scroll register, palette bank.
@@ -595,10 +595,10 @@ AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
 	// CPU0: Z80 main
-	AAE_CPU_ENTRY(CPU_MZ80, 3072000, 100, 1, INT_TYPE_NMI, &mario_interrupt,
+	AAE_CPU_ENTRY(CPU_MZ80, 8000000 / 2, 100, 1, INT_TYPE_NMI, &mario_interrupt,
 		MarioMainRead, MarioMainWrite, MarioMainPortRead, MarioMainPortWrite, nullptr, nullptr),
 	// CPU1: i8039 sound (tunes via DAC)
-	AAE_CPU_ENTRY(CPU_8039, 730000, 100, 1, INT_TYPE_NONE, &mario_noop_interrupt,
+	AAE_CPU_ENTRY(CPU_8039, 11000000 / 15, 100, 1, INT_TYPE_NONE, &mario_noop_interrupt,
 		MarioSoundRead, MarioSoundWrite, MarioSoundPortRead, MarioSoundPortWrite, nullptr, nullptr),
 	AAE_CPU_NONE_ENTRY(),
 	AAE_CPU_NONE_ENTRY()
@@ -624,10 +624,10 @@ AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
 	// CPU0: Z80 main
-	AAE_CPU_ENTRY(CPU_MZ80, 3072000, 100, 1, INT_TYPE_NMI, &mario_interrupt,
+	AAE_CPU_ENTRY(CPU_MZ80, 8000000 / 2, 100, 1, INT_TYPE_NMI, &mario_interrupt,
 		MarioMainRead, MarioMainWrite, MarioMainPortRead, MarioMainPortWrite, nullptr, nullptr),
 	// CPU1: i8039 sound (tunes via DAC)
-	AAE_CPU_ENTRY(CPU_8039, 730000, 100, 1, INT_TYPE_NONE, &mario_noop_interrupt,
+	AAE_CPU_ENTRY(CPU_8039, 11000000 / 15, 100, 1, INT_TYPE_NONE, &mario_noop_interrupt,
 		MarioSoundRead, MarioSoundWrite, MarioSoundPortRead, MarioSoundPortWrite, nullptr, nullptr),
 	AAE_CPU_NONE_ENTRY(),
 	AAE_CPU_NONE_ENTRY()

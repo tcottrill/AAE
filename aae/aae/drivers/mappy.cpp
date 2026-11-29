@@ -1497,7 +1497,7 @@ ROM_END
 //   digdug2 / motos : same (256 sprite colors), use digdug2_gfxdecodeinfo
 //   todruaga        : 32 + 64*4 + 64*16 = 1312   (color_table_len = 64*4+64*16)
 //
-// Both CPUs run at 1.1 MHz for mappy, 1.6 MHz for the later titles.
+// Both CPUs run at 18.432 MHz / 12 = 1.536 MHz (all titles).
 // cpu_slices = 100 as in original MAME for tight dual-CPU synchronization.
 // ---------------------------------------------------------------------------
 
@@ -1513,7 +1513,7 @@ AAE_DRIVER_CPUS(
     /* CPU0: main game CPU */
     AAE_CPU_ENTRY(
         /*type*/     CPU_M6809,
-        /*freq*/     1100000,
+        /*freq*/     18432000 / 12,
         /*div*/      100,
         /*ipf*/      1,
         /*int type*/ INT_TYPE_INT,
@@ -1528,7 +1528,7 @@ AAE_DRIVER_CPUS(
     /* CPU1: sound CPU */
     AAE_CPU_ENTRY(
         /*type*/     CPU_M6809,
-        /*freq*/     1100000,
+        /*freq*/     18432000 / 12,
         /*div*/      100,
         /*ipf*/      1,
         /*int type*/ INT_TYPE_INT,
@@ -1569,11 +1569,11 @@ AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
     AAE_CPU_ENTRY(
-        CPU_M6809, 1100000, 100, 1, INT_TYPE_INT, &mappy_interrupt_1,
+        CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &mappy_interrupt_1,
         mappy_readmem_cpu1, mappy_writemem_cpu1, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_ENTRY(
-        CPU_M6809, 1100000, 100, 1, INT_TYPE_INT, &mappy_interrupt_2,
+        CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &mappy_interrupt_2,
         mappy_readmem_cpu2, mappy_writemem_cpu2, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_NONE_ENTRY(),
@@ -1604,11 +1604,11 @@ AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
     AAE_CPU_ENTRY(
-        CPU_M6809, 1600000, 100, 1, INT_TYPE_INT, &mappy_interrupt_1,
+        CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &mappy_interrupt_1,
         digdug2_readmem_cpu1, mappy_writemem_cpu1, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_ENTRY(
-        CPU_M6809, 1600000, 100, 1, INT_TYPE_INT, &mappy_interrupt_2,
+        CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &mappy_interrupt_2,
         digdug2_readmem_cpu2, mappy_writemem_cpu2, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_NONE_ENTRY(),
@@ -1638,11 +1638,11 @@ AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
     AAE_CPU_ENTRY(
-        CPU_M6809, 1600000, 400, 1, INT_TYPE_INT, &mappy_interrupt_1,
+        CPU_M6809, 18432000 / 12, 400, 1, INT_TYPE_INT, &mappy_interrupt_1,
         motos_readmem_cpu1, mappy_writemem_cpu1, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_ENTRY(
-        CPU_M6809, 1600000, 400, 1, INT_TYPE_INT, &mappy_interrupt_2,
+        CPU_M6809, 18432000 / 12, 400, 1, INT_TYPE_INT, &mappy_interrupt_2,
         motos_readmem_cpu2, mappy_writemem_cpu2, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_NONE_ENTRY(),
@@ -1672,11 +1672,11 @@ AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
     AAE_CPU_ENTRY(
-        CPU_M6809, 1600000, 100, 1, INT_TYPE_INT, &mappy_interrupt_1,
+        CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &mappy_interrupt_1,
         todruaga_readmem_cpu1, mappy_writemem_cpu1, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_ENTRY(
-        CPU_M6809, 1600000, 100, 1, INT_TYPE_INT, &mappy_interrupt_2,
+        CPU_M6809, 18432000 / 12, 100, 1, INT_TYPE_INT, &mappy_interrupt_2,
         todruaga_readmem_cpu2, mappy_writemem_cpu2, nullptr, nullptr, nullptr, nullptr
     ),
     AAE_CPU_NONE_ENTRY(),

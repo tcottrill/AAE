@@ -398,7 +398,7 @@ int init_vertigo()
 	memset(vertigo_snd_rom, 0, sizeof(vertigo_snd_rom));
 	memset(vertigo_snd_ram, 0, sizeof(vertigo_snd_ram));
 	memcpy(vertigo_snd_rom, memory_region(REGION_CPU2) + 0xe000, sizeof(vertigo_snd_rom));
-	exidy440_sound_init(1000000 / 16);   // CVSD FCLK = 62500 Hz
+	exidy440_sound_init(12979200 / 256); // CVSD FCLK = 50700 Hz (sound E clock / 16)
 
 	irq4_time = vertigo_now();
 	irq_state = 7;
@@ -582,11 +582,11 @@ AAE_DRIVER_CPUS(
 		/*r16*/      VertigoReadWord,
 		/*w16*/      VertigoWriteWord
 	),
-	// CPU1: MC6809 @ 1 MHz - Exidy 440 sound board. FIRQ-driven by sound commands
+	// CPU1: MC6809 @ 12.9792 MHz / 16 (E clock) - Exidy 440 sound board. FIRQ-driven by sound commands
 	// (no periodic interrupt), so the per-frame callback is a no-op.
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_M6809,
-		/*freq*/     1000000,
+		/*freq*/     12979200 / 16,
 		/*div*/      200,
 		/*ipf*/      1,
 		/*int type*/ INT_TYPE_NONE,

@@ -34,6 +34,5 @@ void spacfury1_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW);
 void spacfury2_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW);
 void Zektor1_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW);
 void Zektor2_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW);
-void Zektor_AY8910_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW);
 
 #endif

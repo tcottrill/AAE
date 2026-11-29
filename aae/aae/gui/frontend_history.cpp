@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -21,6 +22,17 @@ namespace {
 	std::atomic<bool>                                s_ready{ false };
 	std::thread                                      s_thread;
 	std::string                                      s_startedPath;
+
+	// Homebrew drivers that history.xml does not know. They are clones of a
+	// commercial game, so without an entry here the menu would show the
+	// parent's text.
+	struct BuiltIn { const char* name; fehist::Entry entry; };
+	const BuiltIn kBuiltIn[] = {
+		{ "galkon",   { "2024", "Jeff Mathews",
+			"Galkon is a new homebrew game by Jeff Mathews, written for the Sega G-80 color vector hardware." } },
+		{ "atvector", { "2024", "Jeff Mathews",
+			"Attack Vektor is a new homebrew game by Jeff Mathews, written for the Sega G-80 color vector hardware." } },
+	};
 
 	// &apos; &quot; &amp; &lt; &gt; -> the character. Anything else is left.
 	std::string decode_entities(const std::string& in)
@@ -256,11 +268,19 @@ namespace fehist {
 		if (!s_ready.load() || !driverName) return nullptr;
 
 		std::lock_guard<std::mutex> lk(s_mutex);
+		// 1. the driver's own history.xml entry
 		auto it = s_entries.find(driverName);
-		if (it == s_entries.end() && parentName && parentName[0])
+		if (it != s_entries.end()) return &it->second;     // nothing is added once ready, so the address stays good
+		// 2. a built-in entry for the driver (static storage)
+		for (const BuiltIn& b : kBuiltIn)
+			if (std::strcmp(b.name, driverName) == 0) return &b.entry;
+		// 3. the parent's history.xml entry
+		if (parentName && parentName[0])
+		{
 			it = s_entries.find(parentName);
-		// Nothing is added once ready, so the address stays good.
-		return (it == s_entries.end()) ? nullptr : &it->second;
+			if (it != s_entries.end()) return &it->second;
+		}
+		return nullptr;
 	}
 
 	bool ready() { return s_ready.load(); }

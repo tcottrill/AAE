@@ -8,6 +8,9 @@
 //     1.512 MHz 6502,
 // and draw one picture per four interrupts: 61.52 pictures a second. A 60 Hz
 // display cannot show that without dropping a picture about every 40 frames.
+// The Battlezone board (bzone.cpp) has the same interrupt as its NMI: Red Baron
+// draws per four NMIs like the rest, Battlezone and Bradley Trainer per six
+// (41.02 pictures a second, presented at 40 fps).
 //
 // [main] display_sync (per game, VIDEO SETUP > DISPLAY SYNC) picks one of:
 //

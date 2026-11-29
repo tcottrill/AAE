@@ -949,7 +949,7 @@ ROM_END
 /***************************************************************************
   Driver registrations
 
-  Hardware: Single 6502 at 705,562 Hz (11.289 MHz / 16), 57 fps.
+  Hardware: Single 6502 at 705,562 Hz (11.289 MHz / 16), 60 fps.
   cpu_div = 100 (slices per frame).
   ipf = 1 for Circus/Robot Bowl/Ripcord, 2 for Crash (2 IRQs per frame).
 ***************************************************************************/
@@ -982,7 +982,7 @@ AAE_DRIVER_CPUS(
     AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(57, 3500, VIDEO_TYPE_RASTER_BW | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)  /* 3500 us vblank, per MAME 0.66 */
+AAE_DRIVER_VIDEO_CORE(60, 3500,VIDEO_TYPE_RASTER_BW | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)  /* 3500 us vblank, per MAME 0.66 */
 AAE_DRIVER_SCREEN(32*8, 32*8, 0*8, 31*8-1, 0*8, 32*8-1)
 AAE_DRIVER_RASTER(circus_gfxdecodeinfo, 2, 2, circus_init_palette)
 AAE_DRIVER_HISCORE_NONE()
@@ -1019,7 +1019,7 @@ AAE_DRIVER_CPUS(
     AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(57, 3500, VIDEO_TYPE_RASTER_BW | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)  /* 3500 us vblank, per MAME 0.66 */
+AAE_DRIVER_VIDEO_CORE(60, 3500,VIDEO_TYPE_RASTER_BW | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)  /* 3500 us vblank, per MAME 0.66 */
 AAE_DRIVER_SCREEN(32*8, 32*8, 0*8, 31*8-1, 0*8, 32*8-1)
 AAE_DRIVER_RASTER(robotbwl_gfxdecodeinfo, 2, 2, circus_init_palette)
 AAE_DRIVER_HISCORE_NONE()
@@ -1056,7 +1056,7 @@ AAE_DRIVER_CPUS(
     AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(57, 3500, VIDEO_TYPE_RASTER_BW | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)  /* 3500 us vblank, per MAME 0.66 */
+AAE_DRIVER_VIDEO_CORE(60, 3500,VIDEO_TYPE_RASTER_BW | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)  /* 3500 us vblank, per MAME 0.66 */
 AAE_DRIVER_SCREEN(32*8, 32*8, 0*8, 31*8-1, 0*8, 32*8-1)
 AAE_DRIVER_RASTER(circus_gfxdecodeinfo, 2, 2, circus_init_palette)
 AAE_DRIVER_HISCORE_NONE()
@@ -1093,7 +1093,7 @@ AAE_DRIVER_CPUS(
     AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(57, 3500, VIDEO_TYPE_RASTER_BW | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)  /* 3500 us vblank, per MAME 0.66 */
+AAE_DRIVER_VIDEO_CORE(60, 3500,VIDEO_TYPE_RASTER_BW | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)  /* 3500 us vblank, per MAME 0.66 */
 AAE_DRIVER_SCREEN(32*8, 32*8, 0*8, 31*8-1, 0*8, 32*8-1)
 AAE_DRIVER_RASTER(circus_gfxdecodeinfo, 2, 2, circus_init_palette)
 AAE_DRIVER_HISCORE_NONE()

@@ -209,8 +209,8 @@ void sega_boards_start(bool speech, bool usb, double usb_engine_gain, double usb
 	board_pos = 0;
 	board_limiter.set_rate(config.samplerate);	/* also resets it */
 
-	/* Not the first stream channel (9): Zektor_AY8910_w holds its "ping" sample
-	 * back while sample_playing(9), which a stream would report for ever. */
+	/* The first stream channel is left for Zektor's AY-8910 (started after the
+	 * boards in init_zektor). */
 	board_channel = mixer_alloc_channel(MIXER_CHIP_STREAM_RANGE_LOW + 1, MIXER_FIRST_RESERVED_CHANNEL);
 	if (board_channel < 0)
 		LOG_ERROR("G80 sound boards: no free mixer channel, they are silent");
@@ -368,28 +368,28 @@ void spacfury1_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
 
 	/* craft growing */
 	if (data & 0x01)
-		sample_start(1, 0x15, 0);
+		sample_start(1, 0, 0);
 
 	/* craft moving. Looped on the software-mixer path so the release fades
 	   to silence instead of clicking. */
 	if ((data & 0x02) && !(last & 0x02))
-		sample_start_mixer(2, 0x16, 1);
+		sample_start_mixer(2, 1, 1);
 	if (!(data & 0x02) && (last & 0x02))
 		sample_end_mixer(2);
 
 	/* Thrust: same treatment. */
 	if ((data & 0x04) && !(last & 0x04))
-		sample_start_mixer(3, 0x19, 1);
+		sample_start_mixer(3, 4, 1);
 	if (!(data & 0x04) && (last & 0x04))
 		sample_end_mixer(3);
 
 	/* star spin */
 	if (data & 0x40)
-		sample_start(4, 0x1d, 0);
+		sample_start(4, 8, 0);
 
 	/* partial warship? */
 	if (data & 0x80)
-		sample_start(4, 0x1e, 0);
+		sample_start(4, 9, 0);
 
 	last = data;
 }
@@ -400,30 +400,30 @@ void spacfury2_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
 
 	/* craft joining */
 	if (data & 0x01)
-		sample_start(5, 0x17, 0);
+		sample_start(5, 2, 0);
 
 	/* ship firing */
 	if (data & 0x02)
 	{
 		if (sample_playing(6))
 			sample_stop(6);
-		sample_start(6, 0x18, 0);
+		sample_start(6, 3, 0);
 	}
 
 	/* fireball */
 	if (data & 0x04)
-		sample_start(7, 0x1b, 0);
+		sample_start(7, 6, 0);
 
 	/* small explosion */
 	if (data & 0x08)
-		sample_start(7, 0x1b, 0);
+		sample_start(7, 6, 0);
 	/* large explosion */
 	if (data & 0x10)
-		sample_start(7, 0x1a, 0);
+		sample_start(7, 5, 0);
 
 	/* docking bang */
 	if (data & 0x20)
-		sample_start(8, 0x1c, 0);
+		sample_start(8, 7, 0);
 }
 
 void elim1_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
@@ -484,52 +484,28 @@ void elim2_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
 		sample_start(7, 4, 0);
 }
 
-void Zektor_AY8910_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
-{
-	static int soundlatch = 0;
-	static int lastdata = 0;
-	static int toggle = 0;
-
-	if (data != soundlatch)
-	{
-		soundlatch = data; toggle = 0; lastdata = data; return;
-	}
-	else
-	{
-		if (data == 8 && toggle == 0)
-		{
-			if (!sample_playing(8)) { sample_start(8, 30, 0); data = 0; toggle = 1; }
-		}
-
-		if (data == 9 && toggle == 0)
-		{
-			if (!sample_playing(9)) { sample_start(8, 31, 0); data = 0; toggle = 1; }
-		}
-	}
-}
-
 void Zektor1_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
 {
 	data ^= 0xff;
 
 	/* Play fireball sample */
 	if (data & 0x02)
-		sample_start(0, 19, 0);
+		sample_start(0, 0, 0);
 
 	/* Play explosion samples */
 	if (data & 0x04)
-		sample_start(1, 29, 0);
+		sample_start(1, 10, 0);
 	if (data & 0x08)
-		sample_start(1, 28, 0);
+		sample_start(1, 9, 0);
 	if (data & 0x10)
-		sample_start(1, 27, 0);
+		sample_start(1, 8, 0);
 
 	/* Play bounce sample */
 	if (data & 0x20)
 	{
 		if (sample_playing(2))
 			sample_stop(2);
-		sample_start(2, 20, 0);
+		sample_start(2, 1, 0);
 	}
 
 	/* Play lazer sample */
@@ -537,7 +513,7 @@ void Zektor1_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
 	{
 		if (sample_playing(3))
 			sample_stop(3);
-		sample_start(3, 24, 0);
+		sample_start(3, 5, 0);
 	}
 }
 void Zektor2_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
@@ -551,7 +527,7 @@ void Zektor2_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
 	   amplitude the wav holds at its end. */
 	if (data & 0x0f)
 	{
-		if (data != lastdata) { sample_start_mixer(4, 25, 1); lastdata = data; }
+		if (data != lastdata) { sample_start_mixer(4, 6, 1); lastdata = data; }
 	}
 	else
 	{
@@ -560,15 +536,18 @@ void Zektor2_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
 
 	/* Play skitter sample */
 	if (data & 0x10)
-		sample_start(5, 21, 0);
+		sample_start(5, 2, 0);
 
 	/* Play eliminator sample */
 	if (data & 0x20)
-		sample_start(6, 22, 0);
+		sample_start(6, 3, 0);
 
-	/* Play electron samples */
+	/* Play electron samples. These were 40 and 41, past the end of the list and
+	   so silent; now elim8 and elim5 as in elim2_sh_w. On the real board these
+	   two bits select the background tone pitch (MAME nl_elim.cpp
+	   I_BACKGROUND_LSB/MSB), so one-shot samples are an approximation. */
 	if (data & 0x40)
-		sample_start(7, 40, 0);
+		sample_start(7, 7, 0);
 	if (data & 0x80)
-		sample_start(7, 41, 0);
+		sample_start(7, 4, 0);
 }

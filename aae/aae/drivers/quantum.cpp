@@ -391,7 +391,7 @@ AAE_DRIVER_ART(quantumart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_68000,
-		/*freq*/     6000000,
+		/*freq*/     12096000 / 2,
 		/*div*/      100,
 		/*ipf*/      4,                  // 4 IRQs per 60 Hz frame = 240 Hz (see quantum_interrupt)
 		/*int type*/ INT_TYPE_68K1,

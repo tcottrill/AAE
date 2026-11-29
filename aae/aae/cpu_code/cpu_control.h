@@ -207,6 +207,12 @@ void init8035(struct MemoryReadByte* read, struct MemoryWriteByte* write, struct
 // Point a CPU's opcode fetches at a decrypted buffer (MAME memory_set_opcode_base).
 void memory_set_opcode_base(int cpunum, unsigned char* base);
 
+// Wait states of a Z80: T-states added to every memory cycle ('mem') and to
+// every opcode fetch ('m1'); cpu_z80::set_wait_states. They count as CPU
+// cycles everywhere (slices, timers, cpu_getcycles). Call after the CPU has
+// been created: from the driver's post_cpu_init hook (AAE_CPU_ENTRY_EX).
+void cpu_set_wait_states(int cpunum, int mem, int m1);
+
 
 void cpu_setOPbaseoverride(int (*f)(int));
 void cpu_setOPbase16(int apc);

@@ -793,10 +793,10 @@ AAE_DRIVER_SAMPLES_NONE()
 AAE_DRIVER_ART(omegarace_art)
 
 AAE_DRIVER_CPUS(
-	// CPU0: Main Z80 @ 3.020 MHz, 100 divs; INT from the 244.140625 Hz timer (init_omega)
+	// CPU0: Main Z80 @ 3 MHz (12 MHz / 4), 100 divs; INT from the 244.140625 Hz timer (init_omega)
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3020000,
+		/*freq*/     12000000 / 4,
 		/*div*/      100,
 		/*ipf*/      0,
 		/*int type*/ INT_TYPE_INT,
@@ -808,10 +808,10 @@ AAE_DRIVER_CPUS(
 		/*r16*/      nullptr,
 		/*w16*/      nullptr
 	),
-	// CPU1: Sound Z80 @ 1.512 MHz, 100 divs; NMI from the 244.140625 Hz timer (init_omega)
+	// CPU1: Sound Z80 @ 1.5 MHz (12 MHz / 8), 100 divs; NMI from the 244.140625 Hz timer (init_omega)
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_MZ80,
-		/*freq*/     1512000,
+		/*freq*/     12000000 / 8,
 		/*div*/      100,
 		/*ipf*/      0,
 		/*int type*/ INT_TYPE_INT,
@@ -848,7 +848,7 @@ AAE_DRIVER_CPUS(
 	// CPU0: Main Z80 (same as Omega Race: INT from the 244.140625 Hz timer)
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3020000,
+		/*freq*/     12000000 / 4,
 		/*div*/      100,
 		/*ipf*/      0,
 		/*int type*/ INT_TYPE_INT,
@@ -860,12 +860,12 @@ AAE_DRIVER_CPUS(
 		/*r16*/      nullptr,
 		/*w16*/      nullptr
 	),
-	// CPU1: Sound Z80 @ 1.512 MHz -- identical to Omega Race. The bootleg copies
+	// CPU1: Sound Z80 @ 1.5 MHz (12 MHz / 8) -- identical to Omega Race. The bootleg copies
 	// only the main board; the sound board, sound.k5 and the sound-engine NMI
 	// (the board's 244.140625 Hz INT net; MAME models it as 250 Hz) are the same.
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_MZ80,
-		/*freq*/     1512000,
+		/*freq*/     12000000 / 8,
 		/*div*/      100,
 		/*ipf*/      0,
 		/*int type*/ INT_TYPE_INT,
@@ -902,10 +902,10 @@ AAE_DRIVER_SAMPLES_NONE()
 AAE_DRIVER_ART(omegarace_art)
 
 AAE_DRIVER_CPUS(
-	// CPU0: Main Z80 @ 3.020 MHz, 100 divs, 4 int passes = 4 INTs per 60 Hz frame
+	// CPU0: Main Z80 @ 3 MHz (12 MHz / 4), 100 divs, 4 int passes = 4 INTs per 60 Hz frame
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_MZ80,
-		/*freq*/     3020000,
+		/*freq*/     12000000 / 4,
 		/*div*/      100,
 		/*ipf*/      4,
 		/*int type*/ INT_TYPE_INT,
@@ -917,10 +917,10 @@ AAE_DRIVER_CPUS(
 		/*r16*/      nullptr,
 		/*w16*/      nullptr
 	),
-	// CPU1: Sound Z80 @ 1.512 MHz, 4 int passes = 4 NMIs per 60 Hz frame
+	// CPU1: Sound Z80 @ 1.5 MHz (12 MHz / 8), 4 int passes = 4 NMIs per 60 Hz frame
 	AAE_CPU_ENTRY(
 		/*type*/     CPU_MZ80,
-		/*freq*/     1512000,
+		/*freq*/     12000000 / 8,
 		/*div*/      100,
 		/*ipf*/      4,
 		/*int type*/ INT_TYPE_INT,

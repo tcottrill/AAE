@@ -258,7 +258,7 @@ void sout_w(UINT32 /*address*/, UINT8 data, struct MemoryWriteByte* /*psMemWrite
 	   here, not just a nicety: the main CPU's command-send routine at ROM
 	   $BCE9 only waits ~210 cycles (LDB #$0E / TST $4401 / BPL / DECB / BNE)
 	   for this reply flag before giving up and stomping the latch with 0.
-	   AAE's 100-division scheduler slices are ~504 cycles at 30fps, so
+	   AAE's 100-division scheduler slices are ~378 cycles at 40 fps, so
 	   without synchronize() the sound CPU can be interleaved too far behind
 	   to clear the flag inside that window and a reply gets silently lost
 	   (see main_wr_w's overrun counter below, and the mirror-image problem

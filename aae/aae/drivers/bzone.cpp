@@ -25,14 +25,32 @@
 #include "c012294_interface.h"
 #include "timer.h"
 #include "config.h"     // config.debug_profile_code
+#include "machine_clock.h"   // DISPLAY SYNC: mclock::declare_246hz_board / irq_hz
+#include "timing_probe.h"    // AAE_TIMING_PROBE: 'I' per NMI
 
 // Board NMI: the 3 kHz clock (12.096 MHz / 4096 = 2953.125 Hz) divided by 12 =
-// 246.09375 Hz, exactly 6144 cycles of the 1.512 MHz 6502. The game draws one
-// picture per six NMIs (~41 Hz), so these entries present at 40 fps and take
-// the hardware-exact rate from a periodic timer (armed in init_bzone /
-// init_redbaron; the CPU entries carry no ipf callback). Battlezone, Bradley
-// Trainer and Red Baron share the board. (Was TIME_IN_HZ(240), 2.5% slow.)
-#define BZONE_NMI_HZ (12096000.0 / 4096.0 / 12.0)
+// 246.09375 Hz, exactly 6144 cycles of the 1.512 MHz 6502. Battlezone, Bradley
+// Trainer and Red Baron share the board; the NMI comes from a timer armed in
+// init_bzone / init_redbaron (the CPU entries carry no ipf callback).
+//
+// The NMI handler restarts the vector generator (VGGO) itself, and the two
+// programs count a different number of NMIs between restarts:
+//   Battlezone, Bradley   6 NMIs (VTIMER)     41.02 pictures a second
+//   Red Baron             4 NMIs ($02/$92)    61.52 pictures a second
+// (MAME: BZONE_CLOCK_3KHZ / 12 / 6 and / 12 / 4.)
+//
+// Both inits call mclock::declare_246hz_board() (machine_clock.h, VIDEO SETUP >
+// DISPLAY SYNC) and arm the NMI at mclock::irq_hz():
+//   - default (lock60): the whole board is underclocked 2.5%, the NMI is 240 Hz
+//     and still 6144 CPU cycles. Six NMIs are exactly one 40 fps frame
+//     (Battlezone), four are exactly one 60 fps frame (Red Baron): one VGGO a
+//     frame, none dropped.
+//   - board: the real clocks, NMI 246.09375 Hz. The entries still present at
+//     40 / 60 fps, so about one redraw in 40 falls in a frame that already has
+//     one and is not shown.
+// The presented rate is the same in both modes because the mixer is sized from
+// the driver's fps before the init runs.
+#define BZONE_NMI_HZ (12096000.0 / 4096.0 / 12.0)   // board rate; mclock::irq_hz() is the running rate
 static int bzone_nmi_count = 0;   // debug: NMIs since the last per-second log
 
 #define IN0_3KHZ (1<<7)
@@ -86,12 +104,13 @@ void bzone_interrupt(int dummy)
 {
 	if (readinputport(0) & 0x10)
 	{
+		tprobe::event('I');
 		cpu_do_int_imm(CPU0, INT_TYPE_NMI);
 		bzone_nmi_count++;
 	}
-	// Once per NMI period (4.06 ms), self test or not. A no-op for Red Baron,
-	// which never starts the engine channel.
-	bzone_engine_tick(1.0 / BZONE_NMI_HZ);
+	// Once per NMI period (4.06 ms at board speed), self test or not, in real
+	// seconds. A no-op for Red Baron, which never starts the engine channel.
+	bzone_engine_tick(1.0 / mclock::irq_hz());
 }
 
 // Translation table for one-joystick emulation
@@ -346,7 +365,7 @@ void run_bzone()
 		if (++frames >= Machine->gamedrv->fps)
 		{
 			LOG_INFO("bzone: NMIs in the last %d frames = %d (expect %.2f)",
-				frames, bzone_nmi_count, BZONE_NMI_HZ);
+				frames, bzone_nmi_count, mclock::irq_hz());
 			frames = 0; bzone_nmi_count = 0;
 		}
 	}
@@ -527,13 +546,14 @@ void run_redbaron()
 
 int init_redbaron()
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEY and every timer
 	redbaron_pot_cal_find();
 
 	//init6502(RedBaronRead, RedBaronWrite, 0x7fff, CPU0);
 	bzone_sound_reset();   // no engine state left over from a Battlezone session
 	pokey_sh_start(&redbaron_pokey_interface);
 	avg_start_bzone();   /* MAME 0.111: Red Baron uses the bzone AVG variant */
-	bzone_timer = timer_set(TIME_IN_HZ(BZONE_NMI_HZ), CPU0, bzone_interrupt);
+	bzone_timer = timer_set(TIME_IN_HZ(mclock::irq_hz()), CPU0, bzone_interrupt);   // every 6144 CPU cycles
 
 	er2055_init(&earom);
 	nvram_set_region(earom.rom, sizeof(earom.rom), 0x00);
@@ -544,11 +564,12 @@ int init_redbaron()
 
 int init_bzone()
 {
+	mclock::declare_246hz_board();   // DISPLAY SYNC; must precede the POKEY and every timer
 	//init6502(BzoneRead, BzoneWrite, 0x7fff, CPU0);
 	bzone_sound_reset();
 	pokey_sh_start(&bzone_pokey_interface);
 	avg_start_bzone();
-	bzone_timer = timer_set(TIME_IN_HZ(BZONE_NMI_HZ), CPU0, bzone_interrupt);
+	bzone_timer = timer_set(TIME_IN_HZ(mclock::irq_hz()), CPU0, bzone_interrupt);   // every 6144 CPU cycles
 
 	// No EAROM on Battlezone hardware (only Red Baron fits the ER2055), so
 	// nothing is registered for NVRAM here.
@@ -1005,7 +1026,7 @@ AAE_DRIVER_CPUS(
 	),
 	AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY()
 )
-AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_BW | VECTOR_USES_OVERLAY1, ORIENTATION_DEFAULT)   // ~41 Hz picture (6 NMIs), like bzone
+AAE_DRIVER_VIDEO_CORE(60, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_BW | VECTOR_USES_OVERLAY1, ORIENTATION_DEFAULT)   // one picture per 4 NMIs (61.52 Hz at board speed)
 //AAE_DRIVER_SCREEN(1024, 768, 0, 460, 0, 395)
 AAE_DRIVER_SCREEN(1024, 768, 0, 512, 0, 395)
 AAE_DRIVER_RASTER_NONE()
@@ -1031,7 +1052,7 @@ AAE_DRIVER_CPUS(
 	),
 	AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY()
 )
-AAE_DRIVER_VIDEO_CORE(40, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_BW | VECTOR_USES_OVERLAY1, ORIENTATION_DEFAULT)   // ~41 Hz picture (6 NMIs), like bzone
+AAE_DRIVER_VIDEO_CORE(60, 0, VIDEO_TYPE_VECTOR | VECTOR_USES_BW | VECTOR_USES_OVERLAY1, ORIENTATION_DEFAULT)   // one picture per 4 NMIs (61.52 Hz at board speed)
 AAE_DRIVER_SCREEN(1024, 768, 0, 512, 0, 395)
 AAE_DRIVER_RASTER_NONE()
 AAE_DRIVER_HISCORE_NONE()
