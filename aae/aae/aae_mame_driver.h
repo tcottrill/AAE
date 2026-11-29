@@ -229,7 +229,12 @@ struct AAEDriver
 	struct InputPort* input_ports;
 
 	const char** game_samples;
-	const struct artworks* artwork;          // Legacy artwork (zip-based, deprecated)
+	// Volume for the samples above, 0..255, LINEAR (MAME Samplesinterface
+	// volume): 255 = unity, 64 = quarter. Applies to the mixer's SAMPLE group
+	// only, not chips or ambient channels. Set with
+	// AAE_DRIVER_SAMPLES(list, volume); AAE_DRIVER_SAMPLES_NONE() gives 255.
+	int sample_volume;
+	const struct artworks* artwork;         // Legacy artwork (zip-based, deprecated)
 	MachineCPU cpu[MAX_CPU];
 
 	const int fps;
@@ -288,14 +293,6 @@ struct AAEDriver
 	// AAE_DRIVER_CLONE_OF() / AAE_DRIVER_ROM_DECRYPT_CLONE_OF(); omitting
 	// both leaves it nullptr.
 	const char* parent;
-
-	// Optional per-game sound balance (see mixer_groups.h). Bytes on the same
-	// perceptual curve as the user's SAMPLE / CHIP VOLUME knobs, multiplied
-	// under them: 170 pulls that group down ~4 dB, 255 leaves it alone, and
-	// 0 (the value a driver gets by omitting the macro) also means no trim.
-	// Set with AAE_DRIVER_SOUND_TRIM(sample, chip).
-	int sample_trim;
-	int chip_trim;
 };
 
 // Resolves the ROM archive (zip) base name for a driver. AAE_DRIVER_ROM stores

@@ -1741,7 +1741,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_solarq)
 	AAE_DRIVER_FUNCS(&init_solarq, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_solarq)
-	AAE_DRIVER_SAMPLES(solarq_samples)
+	AAE_DRIVER_SAMPLES(solarq_samples, 64)
 	AAE_DRIVER_ART(solarq_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1765,7 +1765,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_starcas)
 	AAE_DRIVER_FUNCS(&init_starcas, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_starcas)
-	AAE_DRIVER_SAMPLES(starcas_samples)
+	AAE_DRIVER_SAMPLES(starcas_samples, 64)
 	AAE_DRIVER_ART(starcas_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1789,7 +1789,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_ripoff)
 	AAE_DRIVER_FUNCS(&init_ripoff, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_ripoff)
-	AAE_DRIVER_SAMPLES(ripoff_samples)
+	AAE_DRIVER_SAMPLES(ripoff_samples, 64)
 	AAE_DRIVER_ART(ripoff_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1809,7 +1809,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_armora)
 	AAE_DRIVER_FUNCS(&init_armora, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_armora)
-	AAE_DRIVER_SAMPLES(armora_samples)
+	AAE_DRIVER_SAMPLES(armora_samples, 255)
 	AAE_DRIVER_ART(armora_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1829,7 +1829,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_barrier)
 	AAE_DRIVER_FUNCS(&init_barrier, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_barrier)
-	AAE_DRIVER_SAMPLES(barrier_samples)
+	AAE_DRIVER_SAMPLES(barrier_samples, 255)
 	AAE_DRIVER_ART(barrier_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1848,7 +1848,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_sundance)
 	AAE_DRIVER_FUNCS(&init_sundance, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_sundance)
-	AAE_DRIVER_SAMPLES(sundance_samples)
+	AAE_DRIVER_SAMPLES(sundance_samples, 255)
 	AAE_DRIVER_ART(sundance_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1868,7 +1868,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_warrior)
 	AAE_DRIVER_FUNCS(&init_warrior, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_warrior)
-	AAE_DRIVER_SAMPLES(warrior_samples)
+	AAE_DRIVER_SAMPLES(warrior_samples, 64)
 	AAE_DRIVER_ART(warrior_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1887,7 +1887,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_tailg)
 	AAE_DRIVER_FUNCS(&init_tailg, &run_tailg, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_tailg)
-	AAE_DRIVER_SAMPLES(tailg_samples)
+	AAE_DRIVER_SAMPLES(tailg_samples, 255)
 	AAE_DRIVER_ART(tailg_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1907,7 +1907,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_starhawk)
 	AAE_DRIVER_FUNCS(&init_starhawk, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_starhawk)
-	AAE_DRIVER_SAMPLES(starhawk_samples)
+	AAE_DRIVER_SAMPLES(starhawk_samples, 255)
 	AAE_DRIVER_ART(starhawk_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1927,7 +1927,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_spacewar)
 	AAE_DRIVER_FUNCS(&init_spacewar, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_spacewar)
-	AAE_DRIVER_SAMPLES(spacewar_samples)
+	AAE_DRIVER_SAMPLES(spacewar_samples, 64)
 	AAE_DRIVER_ART(spacewar_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1947,7 +1947,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_speedfrk)
 	AAE_DRIVER_FUNCS(&init_speedfrk, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_speedfrk)
-	AAE_DRIVER_SAMPLES(speedfrk_samples)
+	AAE_DRIVER_SAMPLES(speedfrk_samples, 255)
 	AAE_DRIVER_ART(speedfrk_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -1989,7 +1989,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_boxingb)
 	AAE_DRIVER_FUNCS(&init_boxingb, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_boxingb)
-	AAE_DRIVER_SAMPLES(boxingb_samples)
+	AAE_DRIVER_SAMPLES(boxingb_samples, 255)
 	AAE_DRIVER_ART_NONE()
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -2009,7 +2009,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_wotw)
 	AAE_DRIVER_FUNCS(&init_wotw, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_wotw)
-	AAE_DRIVER_SAMPLES(wotw_samples)
+	AAE_DRIVER_SAMPLES(wotw_samples, 255)
 	AAE_DRIVER_ART(wotw_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),
@@ -2029,7 +2029,7 @@ PORT_START("WHEEL")/* fake - steering wheel (in4) */
 	AAE_DRIVER_ROM(rom_wotwc)
 	AAE_DRIVER_FUNCS(&init_wotwc, &run_cinemat, &end_cinemat)
 	AAE_DRIVER_INPUT(input_ports_wotw)
-	AAE_DRIVER_SAMPLES(wotw_samples)
+	AAE_DRIVER_SAMPLES(wotw_samples, 255)
 	AAE_DRIVER_ART(wotw_art)
 	AAE_DRIVER_CPUS(AAE_CPU_ENTRY(CPU_CCPU, 4980750, 1, 1, 0, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr),
 		AAE_CPU_NONE_ENTRY(),

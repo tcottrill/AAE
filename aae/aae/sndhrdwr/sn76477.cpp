@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <algorithm>
 
 #include "sn76477.h"
 #include "mixer.h"           /* stream_start, stream_update, stream_stop */
@@ -541,7 +542,7 @@ void SN76477_set_attack_res(int chip, double res)
  * The lookup maps a linear 0..VMAX volume index to a signed 16-bit PCM
  * amplitude.  Formula from the MAME original:
  *   amplitude = 3.4 * Rfeedback / Ramplitude  (ratio of resistors at the amp)
- * Scaled to int16 range and then weighted by mixing_level (0..100 percent).
+ * Scaled to int16 range; mixing_level (0..255) is applied by the mixer channel volume.
  */
 void SN76477_set_amplitude_res(int chip, double res)
 {
@@ -557,8 +558,7 @@ void SN76477_set_amplitude_res(int chip, double res)
             int vol = (int)((3.4 * sn->feedback_res / sn->amplitude_res)
                             * 32767.0 * i / (VMAX + 1));
             if (vol > 32767) vol = 32767;
-            /* Scale by mixing_level percent */
-            sn->vol_lookup[i] = (int16_t)(vol * intf->mixing_level[chip] / 100);
+            sn->vol_lookup[i] = (int16_t)vol;
         }
         LOG(1, ("SN76477 #%d: vol range -%d..+%d\n",
                 chip, sn->vol_lookup[VMAX], sn->vol_lookup[VMAX]));
@@ -587,7 +587,7 @@ void SN76477_set_feedback_res(int chip, double res)
             int vol = (int)((3.4 * sn->feedback_res / sn->amplitude_res)
                             * 32767.0 * i / (VMAX + 1));
             if (vol > 32767) vol = 32767;
-            sn->vol_lookup[i] = (int16_t)(vol * intf->mixing_level[chip] / 100);
+            sn->vol_lookup[i] = (int16_t)vol;
         }
         LOG(1, ("SN76477 #%d: vol range -%d..+%d\n",
                 chip, sn->vol_lookup[VMAX], sn->vol_lookup[VMAX]));
@@ -1000,6 +1000,8 @@ int SN76477_sh_start(const struct SN76477interface *intf_in)
             return 1;
         }
         stream_start(sn76477[i]->channel, 0, 16, fps, /*stereo=*/false);
+        /* stream_start keeps whatever volume a previous user of this channel left. */
+        sample_set_volume_mixer(sn76477[i]->channel, std::clamp(intf->mixing_level[i], 0, 255));
 
         /* Apply interface defaults using the setter functions so that all
            derived values (frequencies, times, lookup table) are computed. */

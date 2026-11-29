@@ -123,7 +123,7 @@ static struct POKEYinterface bzone_pokey_interface =
 {
 	1,	/* 1 chip */
 	1512000,	/* 1.5 MHz??? */
-	{ 100 },
+	{128 },
 	/* The 8 pot handlers */
 	{ 0 },
 	{ 0 },
@@ -141,7 +141,7 @@ static struct POKEYinterface redbaron_pokey_interface =
 {
 	1,	/* 1 chip */
 	1512000,	/* 1.5 MHz??? */
-	{ 240 },
+	{ 128 },
 	/* The 8 pot handlers */
 	{ 0 },
 	{ 0 },
@@ -885,7 +885,7 @@ AAE_DRIVER_BEGIN(drv_bzone, "bzone", "Battlezone (Revision 2)")
 AAE_DRIVER_ROM(rom_bzone)
 AAE_DRIVER_FUNCS(&init_bzone, &run_bzone, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_bzone)
-AAE_DRIVER_SAMPLES(bzonesamples)
+AAE_DRIVER_SAMPLES(bzonesamples, 128)
 AAE_DRIVER_ART(bzoneart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
@@ -913,7 +913,6 @@ AAE_DRIVER_VECTORRAM(0x2000, 0x1000)
 AAE_DRIVER_NVRAM_NONE()
 AAE_DRIVER_LAYOUT_NONE()
 AAE_DRIVER_STANDALONE()
-AAE_DRIVER_SOUND_TRIM(170, 255)   // samples ~4 dB under the POKEY (set by ear)
 AAE_DRIVER_END()
 
 // Battlezone (Revision 1)
@@ -921,7 +920,7 @@ AAE_DRIVER_BEGIN(drv_bzonea, "bzonea", "Battlezone (Revision 1)")
 AAE_DRIVER_ROM(rom_bzonea)
 AAE_DRIVER_FUNCS(&init_bzone, &run_bzone, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_bzone)
-AAE_DRIVER_SAMPLES(bzonesamples)
+AAE_DRIVER_SAMPLES(bzonesamples, 128)
 AAE_DRIVER_ART(bzoneart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
@@ -939,7 +938,6 @@ AAE_DRIVER_VECTORRAM(0x2000, 0x1000)
 AAE_DRIVER_NVRAM_NONE()
 AAE_DRIVER_LAYOUT_NONE()
 AAE_DRIVER_CLONE_OF("bzone")
-AAE_DRIVER_SOUND_TRIM(170, 255)   // samples ~4 dB under the POKEY (set by ear)
 AAE_DRIVER_END()
 
 // Battlezone Cocktail Proto
@@ -947,7 +945,7 @@ AAE_DRIVER_BEGIN(drv_bzonec, "bzonec", "Battlezone Cocktail")
 AAE_DRIVER_ROM(rom_bzonec)
 AAE_DRIVER_FUNCS(&init_bzone, &run_bzone, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_bzone)
-AAE_DRIVER_SAMPLES(bzonesamples)
+AAE_DRIVER_SAMPLES(bzonesamples, 128)
 AAE_DRIVER_ART(bzoneart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
@@ -965,7 +963,6 @@ AAE_DRIVER_VECTORRAM(0x2000, 0x1000)
 AAE_DRIVER_NVRAM_NONE()
 AAE_DRIVER_LAYOUT_NONE()
 AAE_DRIVER_CLONE_OF("bzone")
-AAE_DRIVER_SOUND_TRIM(170, 255)   // samples ~4 dB under the POKEY (set by ear)
 AAE_DRIVER_END()
 
 // Battlezone Plus (Clay Cowgill)
@@ -973,7 +970,7 @@ AAE_DRIVER_BEGIN(drv_bzonep, "bzonep", "Battlezone Plus (Clay Cowgill)")
 AAE_DRIVER_ROM(rom_bzonep)
 AAE_DRIVER_FUNCS(&init_bzone, &run_bzone, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_bzone)
-AAE_DRIVER_SAMPLES(bzonesamples)
+AAE_DRIVER_SAMPLES(bzonesamples, 128)
 AAE_DRIVER_ART(bzoneart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
@@ -991,7 +988,6 @@ AAE_DRIVER_VECTORRAM(0x2000, 0x1000)
 AAE_DRIVER_NVRAM_NONE()
 AAE_DRIVER_LAYOUT_NONE()
 AAE_DRIVER_CLONE_OF("bzone")
-AAE_DRIVER_SOUND_TRIM(170, 255)   // samples ~4 dB under the POKEY (set by ear)
 AAE_DRIVER_END()
 
 // Red Baron
@@ -999,7 +995,7 @@ AAE_DRIVER_BEGIN(drv_redbaron, "redbaron", "Red Baron (Revision 2)")
 AAE_DRIVER_ROM(rom_redbaron)
 AAE_DRIVER_FUNCS(&init_redbaron, &run_redbaron, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_redbaron)
-AAE_DRIVER_SAMPLES(redbaron_samples)
+AAE_DRIVER_SAMPLES(redbaron_samples, 128)
 AAE_DRIVER_ART(redbaronart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
@@ -1025,7 +1021,7 @@ AAE_DRIVER_BEGIN(drv_redbarona, "redbarona", "Red Baron (Revision 1)")
 AAE_DRIVER_ROM(rom_redbarona)
 AAE_DRIVER_FUNCS(&init_redbaron, &run_redbaron, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_redbaron)
-AAE_DRIVER_SAMPLES(redbaron_samples)
+AAE_DRIVER_SAMPLES(redbaron_samples, 128)
 AAE_DRIVER_ART(redbaronart)
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(
@@ -1051,7 +1047,7 @@ AAE_DRIVER_BEGIN(drv_bradley, "bradley", "Bradley Trainer")
 AAE_DRIVER_ROM(rom_bradley)
 AAE_DRIVER_FUNCS(&init_bzone, &run_bzone, &end_bzone)
 AAE_DRIVER_INPUT(input_ports_bzone)
-AAE_DRIVER_SAMPLES(bzonesamples)
+AAE_DRIVER_SAMPLES(bzonesamples, 128)
 AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(

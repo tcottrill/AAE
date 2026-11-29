@@ -122,7 +122,7 @@ static int ctc_tone_output[2] = { 0, 0 };
 static const struct DACinterface cchasm_dac_interface =
 {
 	2,            // one DAC per CTC tone channel
-	{ 100, 100 }  // mixing level (percent)
+	{ 128, 128 }  // mixing level (0..255 mixer byte)
 };
 
 // ===========================================================================
@@ -132,7 +132,7 @@ static AY8910Config cchasm_ay8910_cfg =
 {
     2,                                          // num_chips
     1818182,                                    // base_clock Hz
-    { 128, 128, 0, 0 },                           // mixing_level (0..255, per chip)
+    { 100, 100, 0, 0 },                          // mixing_level (0..255, per chip)
     { nullptr, nullptr, nullptr, nullptr },     // port_a_read
     { nullptr, nullptr, nullptr, nullptr },     // port_b_read
     { nullptr, nullptr, nullptr, nullptr },     // port_a_write

@@ -669,7 +669,7 @@ PORT_BIT(0x04, IP_ACTIVE_LOW, IPT_TILT)
 	AAE_DRIVER_ROM(rom_llander)
 	AAE_DRIVER_FUNCS(init_llander, run_llander, end_llander)
 	AAE_DRIVER_INPUT(input_ports_llander)
-	AAE_DRIVER_SAMPLES(llander_samples)
+	AAE_DRIVER_SAMPLES(llander_samples, 128)
 	AAE_DRIVER_ART(nullptr)
 
 	AAE_DRIVER_CPUS(
@@ -701,7 +701,7 @@ PORT_BIT(0x04, IP_ACTIVE_LOW, IPT_TILT)
 	// Rev-1 port list: rev-1 DSW bits, no "Artwork Mod" switch (the artwork-mod
 	// patches target rev-2 addresses).
 	AAE_DRIVER_INPUT(input_ports_llander1)
-	AAE_DRIVER_SAMPLES(llander_samples)
+	AAE_DRIVER_SAMPLES(llander_samples, 128)
 	AAE_DRIVER_ART(nullptr)
 	AAE_DRIVER_CPUS(
 		// ipf 0: the NMI comes from the 246.09375 Hz timer armed in init_llander

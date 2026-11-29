@@ -381,7 +381,7 @@ PORT_END
 static struct DACinterface mario_dac_interface =
 {
 	1,
-	{ 100 }
+	{ 128 }
 };
 
 static const char* mario_samples[] =
@@ -590,7 +590,7 @@ AAE_DRIVER_BEGIN(drv_mario, "mario", "Mario Bros. (US, revision F)")
 AAE_DRIVER_ROM(rom_mario)
 AAE_DRIVER_FUNCS(&init_mario, &run_mario, &end_mario)
 AAE_DRIVER_INPUT(input_ports_mario)
-AAE_DRIVER_SAMPLES(mario_samples)
+AAE_DRIVER_SAMPLES(mario_samples, 128)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
@@ -619,7 +619,7 @@ AAE_DRIVER_BEGIN(drv_marioj, "marioj", "Mario Bros. (Japan, revision C)")
 AAE_DRIVER_ROM(rom_marioj)
 AAE_DRIVER_FUNCS(&init_mario, &run_mario, &end_mario)
 AAE_DRIVER_INPUT(input_ports_marioj)
-AAE_DRIVER_SAMPLES(mario_samples)
+AAE_DRIVER_SAMPLES(mario_samples, 64)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

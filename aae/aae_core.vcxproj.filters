@@ -399,6 +399,15 @@
     <ClCompile Include="aae\sndhrdwr\segag80snd.cpp">
       <Filter>sndhrdwr</Filter>
     </ClCompile>
+    <ClCompile Include="aae\sndhrdwr\segaspeech.cpp">
+      <Filter>sndhrdwr</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\sndhrdwr\sp0250.cpp">
+      <Filter>sndhrdwr</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\sndhrdwr\segausb.cpp">
+      <Filter>sndhrdwr</Filter>
+    </ClCompile>
     <ClCompile Include="aae\vidhrdwr\fuzz_state.cpp">
       <Filter>vidhrdwr</Filter>
     </ClCompile>
@@ -756,6 +765,21 @@
       <Filter>sndhrdwr</Filter>
     </ClInclude>
     <ClInclude Include="aae\sndhrdwr\segag80snd.h">
+      <Filter>sndhrdwr</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\sndhrdwr\segaspeech.h">
+      <Filter>sndhrdwr</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\sndhrdwr\sp0250.h">
+      <Filter>sndhrdwr</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\sndhrdwr\segausb.h">
+      <Filter>sndhrdwr</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\sndhrdwr\g80_level.h">
+      <Filter>sndhrdwr</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\sndhrdwr\speech_filter.h">
       <Filter>sndhrdwr</Filter>
     </ClInclude>
     <ClInclude Include="aae\vidhrdwr\fuzz_state.h">

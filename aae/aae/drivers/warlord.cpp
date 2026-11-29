@@ -189,7 +189,7 @@ static struct POKEYinterface pokey_interface =
 {
 	1,	/* 1 chip */
 	12096000 / 8, /* 1.512 MHz */
-	{ 100 },
+	{ 255 },
 	/* The 8 pot handlers */
 	{ input_port_4_r },
 	{ input_port_5_r },

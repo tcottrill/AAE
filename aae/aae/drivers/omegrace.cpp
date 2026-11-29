@@ -238,7 +238,7 @@ static AY8910Config ay8910_cfg =
 {
     2,                                          // num_chips
     1512000,                                    // base_clock Hz
-    { 128, 128, 0, 0 },                           // mixing_level
+    { 64, 64, 0, 0 },                          // mixing_level
     { nullptr, nullptr, nullptr, nullptr },     // port_a_read
     { nullptr, nullptr, nullptr, nullptr },     // port_b_read
     { nullptr, nullptr, nullptr, nullptr },     // port_a_write

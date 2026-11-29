@@ -1035,7 +1035,7 @@ AAE_DRIVER_BEGIN(gui, "gui", "AAE Frontend GUI")
 AAE_DRIVER_ROM(0)
 AAE_DRIVER_FUNCS(&init_gui, &run_gui, &end_gui)
 AAE_DRIVER_INPUT(input_ports_gui)
-AAE_DRIVER_SAMPLES(gui_samples)
+AAE_DRIVER_SAMPLES(gui_samples, 255)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

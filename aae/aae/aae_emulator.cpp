@@ -1092,10 +1092,9 @@ void run_game(void)
 	// Apply initial volume settings from config. This also sets the g_lastAppliedMainVol255
 	AAE_ApplyAudioVolumesFromConfig(1);
 
-	// Per-game balance declared by the driver (AAE_DRIVER_SOUND_TRIM), applied
-	// under the user's SAMPLE / CHIP knobs. mixer_init reset both to 255.
-	mixer_set_group_trim(MIXER_GROUP_SAMPLE, mixer_trim_from_driver(Machine->gamedrv->sample_trim));
-	mixer_set_group_trim(MIXER_GROUP_CHIP,   mixer_trim_from_driver(Machine->gamedrv->chip_trim));
+	// Per-game sample volume declared by the driver (AAE_DRIVER_SAMPLES second
+	// argument), linear, SAMPLE group only. mixer_init reset it to 255.
+	mixer_set_driver_sample_volume(Machine->gamedrv->sample_volume);
 
 	// Load game samples from the driver's game_samples list. These are typically
 	// used for discrete sound effects or voice samples. Music is usually streamed

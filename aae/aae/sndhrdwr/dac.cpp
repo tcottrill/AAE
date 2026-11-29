@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 
 #include "dac.h"
 #include "mixer.h"           /* stream_start, stream_update, stream_stop */
@@ -197,6 +198,11 @@ int DAC_sh_start(const struct DACinterface *intf_in)
 
         /* Register mono 16-bit stream with the mixer */
         stream_start(dac_channel[i], 0, 16, fps, /*stereo=*/false);
+
+        /* stream_start keeps whatever volume a previous user of this mixer
+           channel left; mixing_level is the 0..255 mixer byte, as for the
+           other chips. */
+        sample_set_volume_mixer(dac_channel[i], std::clamp(intf->mixing_level[i], 0, 255));
     }
 
     return 0;

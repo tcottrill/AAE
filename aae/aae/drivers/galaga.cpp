@@ -32,8 +32,8 @@ static struct namco_interface namco_interface =
 {
 	3072000 / 32,	// sample rate
 	3,			// number of voices
-	32,			// gain adjustment
-	245			// playback volume
+	100,			// playback volume
+	REGION_SOUND1   // waveform PROM region
 };
 
 static struct GfxLayout charlayout =
@@ -756,7 +756,7 @@ AAE_DRIVER_BEGIN(drv_galaga, "galaga", "Galaga")
 AAE_DRIVER_ROM(rom_galaga)
 AAE_DRIVER_FUNCS(&init_galaga, &run_galaga, &end_galaga)
 AAE_DRIVER_INPUT(input_ports_galaga)
-AAE_DRIVER_SAMPLES(galaga_samples)
+AAE_DRIVER_SAMPLES(galaga_samples, 204)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

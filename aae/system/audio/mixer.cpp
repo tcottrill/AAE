@@ -31,8 +31,8 @@
  * Panning & Volume
  * ----------------
  *   - Pan uses a constant-power style mapping from 0..255 (128 = center) to L/R gains.
- *   - Volume accepts 0..255 (or 0..100 via helpers) and is mapped to a perceptual
- *     (dB-tapered) linear amplitude for consistent loudness control.
+ *   - Volume accepts 0..255 (or 0..100 via helpers). A channel's own volume is linear
+ *     (vol/255); user levels (master, group knobs) use a squared taper (x*x). The driver sample volume is linear.
  *
  * Threading
  * ---------
@@ -220,10 +220,12 @@ static int g_master_pct = 80;          // canonical master volume in percent (0.
 // emulator (AAE_ApplyAudioVolumesFromConfig) at every game start.
 static int g_group_vol[MIXER_GROUP_COUNT] = { 255, 255, 255 };
 
-// Per-game trims from the running driver (AAE_DRIVER_SOUND_TRIM), multiplied
-// under g_group_vol. Reset to 255 by mixer_init; the emulator applies the
-// driver's values right after init.
-static int g_group_trim[MIXER_GROUP_COUNT] = { 255, 255, 255 };
+// Driver sample volume (AAE_DRIVER_SAMPLES second argument, MAME Samplesinterface
+// volume), LINEAR 0..255, applied to the SAMPLE group only. Separate from the
+// per-channel volume so sample_start (resets ch.volume to 255) and
+// sample_set_volume cannot wipe it. Reset to 255 by mixer_init; the emulator
+// applies the driver's value right after init.
+static int g_driver_sample_vol = 255;
 static std::mutex audioMutex;
 static std::list<int> audio_list;
 static std::vector<std::shared_ptr<SAMPLE>> lsamples;
@@ -357,7 +359,9 @@ static StreamQueue g_streamQ[MAX_CHANNELS];
 static inline float channel_gain(const CHANNEL& ch)
 {
 	const int g = (ch.group >= 0 && ch.group < MIXER_GROUP_COUNT) ? ch.group : MIXER_GROUP_NONE;
-	return mixer_group_channel_gain(ch.volume, g_group_vol[g], g_group_trim[g]);
+	if (g == MIXER_GROUP_SAMPLE)
+		return mixer_group_channel_gain(ch.volume, g_group_vol[g], g_driver_sample_vol);
+	return mixer_group_channel_gain(ch.volume, g_group_vol[g]);
 }
 
 // Streaming backend - owns the engine, mastering voice, output source voice,
@@ -1055,9 +1059,9 @@ int mixer_init(int rate, int fps)  // <<< integer FPS
 	// paused, and the previous game may have been quit from the pause menu.
 	sound_paused = false;
 
-	for (int g = 0; g < MIXER_GROUP_COUNT; ++g) g_group_trim[g] = 255;
+	g_driver_sample_vol = 255;
 
-	// Apply the canonical 80% default through the perceptual curve so g_master_pct
+	// Apply the canonical 80% default through the squared taper so g_master_pct
 	// and the actual XAudio2 gain agree from the start.
 	mixer_set_master_volume(80);
 
@@ -1746,9 +1750,10 @@ int sample_get_position(int chanid)
 // sample_set_volume / sample_get_volume         (0..255, legacy)
 // sample_set_volume_percent / sample_get_volume_percent  (0..100)
 //
-// Both APIs route through the same canonical perceptual curve
-// (VolumeNormalizedToLinear in mixer.h), so equivalent inputs produce the same
-// gain. The stored byte (ch.volume) is the source of truth; ch.vol holds the
+// Both APIs set the channel's own level, which is LINEAR (gain = vol/255,
+// VolumeByteToLinear in mixer.h); the user's group/master levels use the squared
+// taper (VolumeNormalizedToLinear) and multiply on top. The stored byte
+// (ch.volume) is the source of truth; ch.vol holds the
 // derived linear gain used by both the XAudio2 voice path (SetVolume) and the
 // software-mixer per-sample multiply.
 // -----------------------------------------------------------------------------
@@ -2185,7 +2190,7 @@ void sample_stop_mixer(int chanid)
 
 // Legacy alias - the previous implementation incorrectly fed a 0..255 value
 // into a 0..100 function. Now identical to sample_set_volume so both paths
-// use the same perceptual curve.
+// share the same linear per-channel volume.
 void sample_set_volume_mixer(int chanid, int volume255)
 {
 	sample_set_volume(chanid, volume255);
@@ -2802,7 +2807,7 @@ void mixer_set_group_volume(int group, int volume255)
 	regroup_channels_locked(group);
 
 	LOG_INFO("Group volume: group %d -> %d (%.2f dB)", group, volume255,
-		20.0f * log10f(std::max(VolumeByteToLinear(volume255), 1e-6f)));
+		20.0f * log10f(std::max(VolumeKnobByteToLinear(volume255), 1e-6f)));
 }
 
 int mixer_get_group_volume(int group)
@@ -2812,28 +2817,22 @@ int mixer_get_group_volume(int group)
 	return g_group_vol[group];
 }
 
-void mixer_set_group_trim(int group, int trim255)
+void mixer_set_driver_sample_volume(int volume255)
 {
-	if (group <= MIXER_GROUP_NONE || group >= MIXER_GROUP_COUNT) {
-		LOG_ERROR("mixer_set_group_trim: invalid group %d", group);
-		return;
-	}
-	trim255 = std::clamp(trim255, 0, 255);
+	volume255 = std::clamp(volume255, 0, 255);
 
 	std::scoped_lock lock(audioMutex);
-	if (g_group_trim[group] == trim255) return;
-	g_group_trim[group] = trim255;
-	regroup_channels_locked(group);
+	if (g_driver_sample_vol == volume255) return;
+	g_driver_sample_vol = volume255;
+	regroup_channels_locked(MIXER_GROUP_SAMPLE);
 
-	LOG_INFO("Group trim: group %d -> %d (%.2f dB)", group, trim255,
-		20.0f * log10f(std::max(VolumeByteToLinear(trim255), 1e-6f)));
+	LOG_INFO("Driver sample volume -> %d (linear %.3f)", volume255, VolumeByteToLinear(volume255));
 }
 
-int mixer_get_group_trim(int group)
+int mixer_get_driver_sample_volume()
 {
-	if (group < 0 || group >= MIXER_GROUP_COUNT) return 255;
 	std::scoped_lock lock(audioMutex);
-	return g_group_trim[group];
+	return g_driver_sample_vol;
 }
 
 int mixer_get_output_channels()

@@ -42,7 +42,7 @@
 /* Interface structure passed to SN76477_sh_start() */
 struct SN76477interface {
     int    num;                           /* number of chips (max MAX_SN76477) */
-    int    mixing_level[MAX_SN76477];     /* volume 0..100 per chip */
+    int    mixing_level[MAX_SN76477];     /* mixer volume 0..255 per chip (sample_set_volume_mixer) */
     double noise_res[MAX_SN76477];        /* pin  4 */
     double filter_res[MAX_SN76477];       /* pin  5 */
     double filter_cap[MAX_SN76477];       /* pin  6 */

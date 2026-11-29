@@ -622,7 +622,7 @@ MEM_END
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-static const struct DACinterface williams_dac_intf = { 1, { 100 } };
+static const struct DACinterface williams_dac_intf = { 1, { 128 } };
 
 static int williams_common_init(const mc6821_interface& widget,
 	const mc6821_interface& snd, int blit_xor, int blit_clip)

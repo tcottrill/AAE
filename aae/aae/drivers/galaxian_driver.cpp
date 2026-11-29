@@ -334,7 +334,7 @@ AAE_DRIVER_BEGIN(drv_galaxian, "galaxian", "Galaxian (Midway)")
 AAE_DRIVER_ROM(rom_galaxian)
 AAE_DRIVER_FUNCS(&init_galaxian, &run_galaxian, &end_galaxian)
 AAE_DRIVER_INPUT(input_ports_galaxian)
-AAE_DRIVER_SAMPLES(galaxian_samples)
+AAE_DRIVER_SAMPLES(galaxian_samples, 255)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

@@ -56,7 +56,7 @@ static struct POKEYinterface pokey_interface =
 	// gap was three clocks on 2.4% of reads, which read the option switches
 	// as $00 (Space Duel self test: a switch flickering).
 	1512000,
-	{ 200, 200 },
+	{ 128, 128 },
 	/* The 8 pot handlers */
 	{ 0, 0 },
 	{ 0, 0 },

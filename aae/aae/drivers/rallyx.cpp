@@ -95,7 +95,7 @@ static struct namco_interface namco_interface =
 {
 	3072000 / 32,	/* sample rate */
 	3,			/* number of voices */
-	220,		/* playback volume */
+	145,		/* playback volume */
 	REGION_SOUND1	/* memory region */
 };
 
@@ -370,7 +370,7 @@ AAE_DRIVER_BEGIN(drv_rallyx, "rallyx", "Rally-X")
 AAE_DRIVER_ROM(rom_rallyx)
 AAE_DRIVER_FUNCS(&init_rallyx, &run_rallyx, &end_rallyx)
 AAE_DRIVER_INPUT(input_ports_rallyx)
-AAE_DRIVER_SAMPLES(rallyx_samples)
+AAE_DRIVER_SAMPLES(rallyx_samples, 204)
 AAE_DRIVER_ART(rallyx_art)
 
 AAE_DRIVER_CPUS(

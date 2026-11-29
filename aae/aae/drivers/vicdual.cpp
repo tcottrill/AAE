@@ -418,7 +418,7 @@ AAE_DRIVER_BEGIN(drv_depthch, "depthch", "Depth Charge")
 AAE_DRIVER_ROM(rom_depthch)
 AAE_DRIVER_FUNCS(&init_vicdual, &run_vicdual, &end_vicdual)
 AAE_DRIVER_INPUT(input_ports_depthch)
-AAE_DRIVER_SAMPLES(depthch_samples)
+AAE_DRIVER_SAMPLES(depthch_samples, 128)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

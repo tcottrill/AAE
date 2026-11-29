@@ -9,14 +9,19 @@
 // a whole class of sound against another, so every channel also belongs to
 // one group and the group's byte multiplies in:
 //
-//   applied gain = curve(channel byte) * curve(group byte) * curve(driver trim)
+//   applied gain = linear(channel byte) * taper(group byte)
+//                  * linear(driver sample volume)   [SAMPLE group only]
 //
-// The trim is a per-game constant the driver declares (AAE_DRIVER_SOUND_TRIM)
+// The driver sample volume is a per-game constant the driver declares as the
+// second argument of AAE_DRIVER_SAMPLES (like MAME's Samplesinterface volume),
 // so shipped balance lives in code; the user's knob sits on top of it.
 //
-// Both bytes go through the same perceptual curve as MAIN VOLUME
-// (VolumeNormalizedToLinear), so a group at 128 reads "50%" in the menu and
-// is about -6 dB, just like the master. Group byte 255 is bit-exact identity.
+// The channel byte and the driver sample volume are linear (v/255,
+// VolumeByteToLinear). The group byte is a user level and uses the same
+// squared taper as MAIN VOLUME
+// (VolumeNormalizedToLinear, x*x), so a group at 128 reads "50%" in the menu
+// and is about -12 dB, just like the master. 0 is exactly silent; group byte
+// 255 is bit-exact identity.
 //
 // Membership is decided by the function that starts the channel, not by the
 // channel number: stream_start -> CHIP (POKEY, AY8910, SN76477, Namco, DAC,
@@ -49,21 +54,14 @@ static inline int mixer_group_for_start(int chanid, bool is_stream) noexcept
 // Linear gain for a channel byte under a group byte. Both clamped to 0..255.
 static inline float mixer_group_channel_gain(int channel_vol255, int group_vol255) noexcept
 {
-	return VolumeByteToLinear(channel_vol255) * VolumeByteToLinear(group_vol255);
+	return VolumeByteToLinear(channel_vol255) * VolumeKnobByteToLinear(group_vol255);
 }
 
-// Same, with a per-game driver trim (AAE_DRIVER_SOUND_TRIM) multiplied under
-// the user's group byte. 255 = no trim.
-static inline float mixer_group_channel_gain(int channel_vol255, int group_vol255, int trim255) noexcept
+// Same, with the driver's sample volume (AAE_DRIVER_SAMPLES second argument,
+// MAME Samplesinterface volume) multiplied in LINEARLY (v/255, no taper).
+// 255 = bit-exact unity, 0 = silent. The mixer passes it for the SAMPLE group
+// only; chips and ambient channels use the 2-argument form.
+static inline float mixer_group_channel_gain(int channel_vol255, int group_vol255, int driver_sample_vol255) noexcept
 {
-	return mixer_group_channel_gain(channel_vol255, group_vol255) * VolumeByteToLinear(trim255);
-}
-
-// AAEDriver::sample_trim / chip_trim -> trim byte. Drivers that omit
-// AAE_DRIVER_SOUND_TRIM get value-initialised 0, which means "no trim", not
-// silence. Out-of-range values clamp to 255.
-static inline int mixer_trim_from_driver(int driver_value) noexcept
-{
-	if (driver_value <= 0) return 255;
-	return driver_value > 255 ? 255 : driver_value;
+	return mixer_group_channel_gain(channel_vol255, group_vol255) * VolumeByteToLinear(driver_sample_vol255);
 }

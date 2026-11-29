@@ -56,50 +56,15 @@
 #include "aae_mame_driver.h"
 #include "mixer.h"
 #include "sys_dialog.h"  // allegro_message; no longer pulled in via aae_mame_driver.h
+#include "cpu_control.h" // get_exact_cyclecount, cpu_set_reset_callback
+#include "memory.h"      // memory_region, REGION_SOUND1
+#include "segaspeech.h"
+#include "segausb.h"
+#include "g80_level.h"
+#include <memory>
+#include <vector>
 
 
-//TACSCAN SOUND CONSTANTS
-#define	shipStop 0x10
-#define shipLaser 0x18
-#define	shipExplosion 0x20
-#define	shipDocking 0x28
-#define	shipRoar 0x40
-#define	tunnelHigh 0x48
-#define	stingerThrust 0x50
-#define	stingerLaser 0x51
-#define	stingerStop 0x52
-#define	stingerExplosion 0x54
-#define	enemyBullet0 0x61
-#define	enemyBullet1 0x62
-#define	enemyBullet2 0x63
-#define	enemyExplosion0 0x6c
-#define	enemyExplosion1 0x6d
-#define	enemyExplosion2 0x6e
-#define tunnelw   0x09
-#define flight1   0x36
-#define flight2   0x3b
-#define flight3   0x3d
-#define flight4   0x3e
-#define flight5   0x3f
-#define warp      0x37
-#define formation 0x0b
-#define nothing1  0x1a
-#define nothing2  0x1b
-#define extralife 0x1c
-#define credit    0x2c
-
-#define	kVoiceShip 1
-#define	kVoiceTunnel 2
-#define	kVoiceStinger 3
-#define	kVoiceEnemy 4
-#define	kVoiceShipRoar 5
-#define kVoiceWarp 6
-#define kVoiceForm 7
-#define kVoiceExtra 8
-#define kVoiceExtralife 9
-
-
-static int roarPlaying;	/* Is the ship roar noise playing? */
 #define MAX_SPEECH	16		/* Number of speech samples which can be queued */
 #define NOT_PLAYING	-1		/* The queue holds the sample # so -1 will indicate no sample */
 
@@ -115,8 +80,209 @@ int sega_sh_start(void) {
 	return 0;
 }
 
+/* ---------------------------------------------------------------------------
+ * The Sega G80 sound boards, emulated, used instead of samples:
+ *   - the speech board (8035 + SP0250):  Space Fury, Zektor, Star Trek
+ *   - the Universal Sound Board (8035 + 8253s): Star Trek, Tac/Scan
+ *
+ * Both boards share one mixer stream, one frame buffer and one output
+ * limiter (g80_level.h). The Z80 port writes (OUT 38h/3Bh to the speech
+ * board, OUT/IN 3Fh and D000-DFFF to the USB) first bring the boards' audio
+ * up to the moment of the access, then hand over the byte, so a word or a
+ * status read lands at the right point inside the video frame. Once a frame
+ * sega_sh_update() fills the rest of the frame and pushes it to the mixer.
+ *
+ * Levels: each board renders at its own (MAME) level, full scale = 1.0, and
+ * the limiter only rounds off what would clip. The one exception is the
+ * speech board, raised by SPEECH_BOARD_VOLUME before the limiter.
+ * ------------------------------------------------------------------------- */
+/* Speech board volume, the same for every speech game (Space Fury, Zektor,
+ * Star Trek). 1.0 = MAME's level, 1.25 = 25% louder. Not the USB. */
+static constexpr double SPEECH_BOARD_VOLUME = 1.50;
+static std::unique_ptr<segaspeech::Board> speech_board;	/* no global Board objects: their constructors allocate a CPU core */
+static std::unique_ptr<segausb::Board> usb_board;
+static G80Limiter board_limiter;
+static double usb_board_volume = 1.0;			/* per game, from sega_boards_start(): 1.0 = the board's own level */
+static int board_channel = -1;				/* mixer channel, -1 when none */
+static std::vector<int16_t> board_frame;		/* one video frame of mono audio */
+static std::vector<double> speech_scratch;		/* one frame of the speech board's raw output */
+static std::vector<float> usb_scratch;			/* one frame of the USB's output */
+static int board_pos = 0;				/* samples of board_frame already rendered */
+static bool board_reset_hooked = false;			/* reset callback registered (see sega_sh_update) */
+
+static bool boards_present(void)
+{
+	return speech_board || usb_board;
+}
+
+/* A machine reset of the main Z80 resets the boards and the limiter too. */
+static void boards_cpu_reset_cb(void)
+{
+	if (speech_board) speech_board->reset();
+	if (usb_board) usb_board->reset();
+	board_limiter.reset();
+}
+
+/* Render the boards' audio up to sample 'target' of this frame. */
+static void boards_catch_up(int target)
+{
+	const int len = (int)board_frame.size();
+	if (target < 0) target = 0;
+	if (target > len) target = len;
+	if (target <= board_pos) return;
+
+	const int n = target - board_pos;
+	/* The boards' sample rate is the frame length times fps, so they advance
+	 * exactly 1/fps of board time per video frame and stay in step with the
+	 * Z80. (44100 Hz at 40 fps is 1102.5 samples a frame: using samplerate
+	 * itself would leave the boards half a sample further behind each frame.) */
+	int fps = Machine->gamedrv->fps;
+	if (fps <= 0) fps = 60;
+	const int rate = len * fps;
+	bool usb_in = false;	/* does the USB reach the output? */
+
+	if (speech_board)
+		speech_board->render_raw(speech_scratch.data(), n, rate);
+	if (usb_board)
+		usb_board->render(usb_scratch.data(), n, rate);
+	/* with both boards, the USB enters the speech board's off-board input */
+	usb_in = usb_board && (!speech_board || speech_board->ext_on());
+
+	const double sp_scale = segaspeech::Board::OUTPUT_SCALE / 32767.0 * SPEECH_BOARD_VOLUME;
+	for (int i = 0; i < n; i++)
+	{
+		double mixed = 0.0;
+		if (speech_board) mixed += speech_scratch[i] * sp_scale;
+		if (usb_in) mixed += (double)usb_scratch[i] * usb_board_volume;
+		board_frame[board_pos + i] = board_limiter.process(mixed);
+	}
+	board_pos = target;
+}
+
+/* Where in this frame's audio the running Z80 is right now. */
+static int boards_now(void)
+{
+	int fps = Machine->gamedrv->fps;
+	if (fps <= 0) fps = 60;
+	const int64_t per_frame = (int64_t)Machine->gamedrv->cpu[CPU0].cpu_freq / fps;
+	if (per_frame <= 0) return 0;
+	/* get_exact_cyclecount includes the cycles of the slice that is running */
+	const int64_t cyc = get_exact_cyclecount(CPU0);
+	return (int)(cyc * (int64_t)board_frame.size() / per_frame);
+}
+
+void sega_boards_start(bool speech, bool usb, double usb_engine_gain, double usb_volume)
+{
+	sega_sh_stop();	/* release any previous boards and channel */
+
+	if (speech)
+	{
+		unsigned char* rom = memory_region(REGION_SOUND1);
+		if (!rom)
+			LOG_ERROR("G80 speech board: speech ROM region missing, speech is silent");
+		else
+		{
+			speech_board.reset(new segaspeech::Board());
+			speech_board->load(rom, 0x800, rom + 0x1000, 0x3000);
+			/* The speech 8035 is held in reset for 150 ms after power-on (a chosen default). */
+			speech_board->set_power_on_hold((uint64_t)(0.150 * segaspeech::Board::MASTER_HZ));
+			speech_board->reset();
+		}
+	}
+	if (usb)
+	{
+		usb_board.reset(new segausb::Board());
+		usb_board->set_group_gain(2, usb_engine_gain);	/* the engine/background drone */
+		usb_board_volume = usb_volume;
+		usb_board->reset();
+	}
+	if (!boards_present())
+		return;
+
+	int fps = Machine->gamedrv->fps;
+	if (fps <= 0) fps = 60;
+	/* same frame length as stream_start() allocates */
+	const int len = config.samplerate / fps;
+	board_frame.assign(len, 0);
+	speech_scratch.assign(len, 0.0);
+	usb_scratch.assign(len, 0.0f);
+	board_pos = 0;
+	board_limiter.set_rate(config.samplerate);	/* also resets it */
+
+	/* Not the first stream channel (9): Zektor_AY8910_w holds its "ping" sample
+	 * back while sample_playing(9), which a stream would report for ever. */
+	board_channel = mixer_alloc_channel(MIXER_CHIP_STREAM_RANGE_LOW + 1, MIXER_FIRST_RESERVED_CHANNEL);
+	if (board_channel < 0)
+		LOG_ERROR("G80 sound boards: no free mixer channel, they are silent");
+	else
+		stream_start(board_channel, 0, 16, fps, false);
+
+	/* The reset callback cannot be registered here: init_cpu_config() runs
+	 * after the driver's init_game() and would clear it. It is registered
+	 * from sega_sh_update() instead. */
+	board_reset_hooked = false;
+}
+
+void sega_speech_data_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
+{
+	if (!speech_board) return;
+	boards_catch_up(boards_now());
+	speech_board->data_w(data);
+}
+
+void sega_speech_control_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
+{
+	if (!speech_board) return;
+	boards_catch_up(boards_now());
+	speech_board->control_w(data);
+}
+
+void sega_usb_data_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
+{
+	if (!usb_board) return;
+	boards_catch_up(boards_now());
+	usb_board->data_w(data);
+}
+
+UINT16 sega_usb_status_r(UINT16 port, struct z80PortRead* pPR)
+{
+	if (!usb_board) return 0x80;
+	boards_catch_up(boards_now());
+	return usb_board->status_r();
+}
+
+void sega_usb_ram_w(unsigned offset, UINT8 data)
+{
+	if (!usb_board) return;
+	boards_catch_up(boards_now());
+	usb_board->ram_w((uint16_t)offset, data);
+}
+
+UINT8 sega_usb_ram_r(unsigned offset)
+{
+	if (!usb_board) return 0;
+	return usb_board->ram_r((uint16_t)offset);
+}
+
 void sega_sh_update(void) {
 	int sound;
+
+	if (boards_present())
+	{
+		/* init_cpu_config() runs after the driver's init and clears reset
+		 * callbacks, so one registered in sega_boards_start() would be
+		 * lost; register it here instead, once the CPUs are set up. */
+		if (!board_reset_hooked)
+		{
+			cpu_set_reset_callback(CPU0, boards_cpu_reset_cb);
+			board_reset_hooked = true;
+		}
+		boards_catch_up((int)board_frame.size());
+		if (board_channel >= 0)
+			stream_update(board_channel, board_frame.data());
+		board_pos = 0;
+		return;
+	}
 
 	/* if a sound is playing, return */
 	if (sample_playing(9))
@@ -142,7 +308,15 @@ void sega_sh_update(void) {
 
 void sega_sh_stop()
 {
-
+	/* Release the boards, so other G80 games (which share sega_sh_update)
+	 * go back to the sample path after a game switch. */
+	if (board_channel >= 0)
+		stream_stop(board_channel, 0);
+	board_channel = -1;
+	speech_board.reset();
+	usb_board.reset();
+	board_pos = 0;
+	board_reset_hooked = false;
 }
 
 void sega_sh_speech_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
@@ -397,224 +571,4 @@ void Zektor2_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
 		sample_start(7, 40, 0);
 	if (data & 0x80)
 		sample_start(7, 41, 0);
-}
-
-void StarTrek_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
-{
-	switch (data)
-	{
-	case 0x08: /* phaser - trek1.wav */
-		sample_start(1, 0x17, 0);
-		break;
-	case 0x0a: /* photon - trek2.wav */
-		sample_start(1, 0x18, 0);
-		break;
-	case 0x0e: /* targeting - trek3.wav */
-		sample_start(1, 0x19, 0);
-		break;
-	case 0x10: /* dent - trek4.wav */
-		sample_start(2, 0x1a, 0);
-		break;
-	case 0x12: /* shield hit - trek5.wav */
-		sample_start(2, 0x1b, 0);
-		break;
-	case 0x14: /* enterprise hit - trek6.wav */
-		sample_start(2, 0x1c, 0);
-		break;
-	case 0x16: /* enterprise explosion - trek7.wav */
-		sample_start(2, 0x1d, 0);
-		break;
-	case 0x1a: /* klingon explosion - trek8.wav */
-		sample_start(2, 0x1e, 0);
-		break;
-	case 0x1c: /* dock - trek9.wav */
-		sample_start(1, 0x1f, 0);
-		break;
-	case 0x1e: /* starbase hit - trek10.wav */
-		sample_start(1, 0x20, 0);
-		break;
-	case 0x11: /* starbase red - trek11.wav */
-		sample_start(1, 0x21, 0);
-		break;
-	case 0x22: /* starbase explosion - trek12.wav */
-		sample_start(2, 0x22, 0);
-		break;
-	case 0x24: /* small bonus - trek13.wav */
-		sample_start(3, 0x23, 0);
-		break;
-	case 0x25: /* large bonus - trek14.wav */
-		sample_start(3, 0x24, 0);
-		break;
-	case 0x26: /* starbase intro - trek15.wav */
-		sample_start(1, 0x25, 0);
-		break;
-	case 0x27: /* klingon intro - trek16.wav */
-		sample_start(1, 0x26, 0);
-		break;
-	case 0x28: /* enterprise intro - trek17.wav */
-		sample_start(1, 0x27, 0);
-		break;
-	case 0x29: /* player change - trek18.wav */
-		sample_start(1, 0x28, 0);
-		break;
-	case 0x2e: /* klingon fire - trek19.wav */
-		sample_start(2, 0x29, 0);
-		break;
-	case 0x04: /* impulse start - trek20.wav */
-		sample_start(3, 0x2a, 0);
-		break;
-	case 0x06: /* warp start - trek21.wav */
-		sample_start(3, 0x2b, 0);
-		break;
-	case 0x0c: /* red alert start - trek22.wav */
-		sample_start(4, 0x2c, 0);
-		break;
-	case 0x18: /* warp suck - trek23.wav */
-		sample_start(4, 0x2d, 0);
-		break;
-	case 0x19: /* saucer exit - trek24.wav */
-		sample_start(4, 0x2e, 0);
-		break;
-	case 0x2c: /* nomad motion - trek25.wav */
-		sample_start(5, 0x2f, 0);
-		break;
-	case 0x2d: /* nomad stopped - trek26.wav */
-		sample_start(5, 0x30, 0);
-		break;
-	case 0x2b: /* coin drop music - trek27.wav */
-		sample_start(1, 0x31, 0);
-		break;
-	case 0x2a: /* high score music - trek28.wav */
-		sample_start(1, 0x32, 0);
-		break;
-	}
-}
-
-void TacScan_sh_w(UINT16 port, UINT8 data, struct z80PortWrite* pPW)
-{
-	static int lastsound = 0;
-	int sound;   /* index into the sample name array in drivers/sega.c */
-	int voice = 0; /* which voice to play the sound on */
-	int loop;    /* is this sound continuous? */
-
-	loop = 0;
-	switch (data)
-	{
-	case shipRoar:
-		/* Play the increasing roar noise */
-		voice = kVoiceShipRoar;
-		sound = 0;
-		roarPlaying = 1;
-		break;
-	case shipStop:
-		/* Play the decreasing roar noise */
-		voice = kVoiceShipRoar;
-		sound = 2;
-		roarPlaying = 0;
-		break;
-	case shipLaser:
-		voice = kVoiceShip;
-		sound = 3;
-		break;
-	case shipExplosion:
-		voice = kVoiceShip;
-		sound = 4;
-		break;
-	case shipDocking:
-		voice = kVoiceShip;
-		sound = 5;
-		break;
-	case tunnelHigh:
-		voice = kVoiceTunnel;
-		sound = 6;
-		break;
-	case stingerThrust:
-		voice = kVoiceStinger;
-		sound = 7;
-		loop = 0; //leave off sound gets stuck on
-		break;
-	case stingerLaser:
-		voice = kVoiceStinger;
-		sound = 8;
-		loop = 0;
-		break;
-	case stingerExplosion:
-		voice = kVoiceStinger;
-		sound = 9;
-		break;
-	case stingerStop:
-		voice = kVoiceStinger;
-		sound = -1;
-		break;
-	case enemyBullet0:
-	case enemyBullet1:
-	case enemyBullet2:
-		voice = kVoiceEnemy;
-		sound = 10;
-		break;
-	case enemyExplosion0:
-	case enemyExplosion1:
-	case enemyExplosion2:
-		voice = kVoiceTunnel;
-		sound = 11;
-		break;
-	case tunnelw: voice = kVoiceShip;
-		sound = 12;
-		break;
-	case flight1: voice = kVoiceExtra;
-		sound = 13;
-		break;
-	case flight2: voice = kVoiceExtra;
-		sound = 14;
-		break;
-	case flight3: voice = kVoiceExtra;
-		sound = 15;
-		break;
-	case flight4: voice = kVoiceExtra;
-		sound = 16;
-		break;
-	case flight5: voice = kVoiceExtra;
-		sound = 17;
-		break;
-	case formation:
-		voice = kVoiceForm;
-		sound = 18;
-		break;
-	case warp:    voice = kVoiceExtra;
-		sound = 19;
-		break;
-	case extralife: voice = kVoiceExtralife;
-		sound = 20;
-		break;
-	case credit:    voice = kVoiceExtra;
-		sound = 21;
-		break;
-
-	default:
-
-		/* don't play anything */
-		sound = -1;
-		break;
-	}
-	if (sound != -1)
-	{
-		if (voice == kVoiceExtra && sound == lastsound) { return; }
-		else { lastsound = sound; }
-		sample_stop(voice);
-		/* If the game is over, turn off the stinger noise */
-		if (data == shipStop)
-		{
-			sample_stop(kVoiceStinger);
-		}
-		sample_start(voice, sound, loop);
-	}
-}
-
-void tacscan_sh_update(void)
-{
-	/* If the ship roar has started playing but the sample stopped */
-	/* play the intermediate roar noise */
-
-	if ((roarPlaying) && (!sample_playing(kVoiceShipRoar)))
-		sample_start(kVoiceShipRoar, 1, 1);
 }

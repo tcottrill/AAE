@@ -4,9 +4,9 @@
 // Triple-Z80 Namco hardware (1982)
 // Derived from MAME 0.34 by Aaron Giles
 //
-// CPU #1: Z80 @ 3.125 MHz  -- main program, custom I/O
-// CPU #2: Z80 @ 3.125 MHz  -- game logic co-processor
-// CPU #3: Z80 @ 3.125 MHz  -- sound (Namco WSG)
+// CPU #1: Z80 @ 3.072 MHz  -- main program, custom I/O
+// CPU #2: Z80 @ 3.072 MHz  -- game logic co-processor
+// CPU #3: Z80 @ 3.072 MHz  -- sound (Namco WSG)
 //
 // Shared RAM: $8000-$9FFF (all three CPUs)
 //   $8000-$83FF  Video RAM (character codes)
@@ -64,10 +64,10 @@ void digdug_nmi_generate(int param);
 //============================================================================
 static struct namco_interface namco_interface =
 {
-	3125000 / 32,   // sample rate (~97.6 kHz)
+	18432000 / 6 / 32,   // sample rate (96 kHz)
 	3,              // number of voices
-	32,             // gain adjustment
-	245             // playback volume
+	100,             // playback volume
+	REGION_SOUND1   // waveform PROM region
 };
 
 //============================================================================
@@ -936,21 +936,21 @@ AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	// CPU0 - Main
 	AAE_CPU_ENTRY(
-		CPU_MZ80, 3125000, 400, 1, INT_TYPE_INT, &digdugint1,
+		CPU_MZ80, 18432000 / 6, 400, 1, INT_TYPE_INT, &digdugint1,
 		digdugCPU1_Read, digdugCPU1_Write,
 		digdugPortRead, digdugPortWrite,
 		nullptr, nullptr
 	),
 	// CPU1 - Sub
 	AAE_CPU_ENTRY(
-		CPU_MZ80, 3125000, 400, 1, INT_TYPE_INT, &digdugint2,
+		CPU_MZ80, 18432000 / 6, 400, 1, INT_TYPE_INT, &digdugint2,
 		digdugCPU2_Read, digdugCPU2_Write,
 		digdugPortRead, digdugPortWrite,
 		nullptr, nullptr
 	),
 	// CPU2 - Sound
 	AAE_CPU_ENTRY(
-		CPU_MZ80, 3125000, 400, 2, INT_TYPE_INT, &digdugint3,
+		CPU_MZ80, 18432000 / 6, 400, 2, INT_TYPE_INT, &digdugint3,
 		digdugCPU3_Read, digdugCPU3_Write,
 		digdugPortRead, digdugPortWrite,
 		nullptr, nullptr

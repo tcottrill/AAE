@@ -116,9 +116,9 @@ static struct rectangle radarvisibleareaflip =
 static struct namco_interface bosco_namco_interface =
 {
 	3072000 / 32,	// sample rate
-	4,			// number of voices
-	32,			// gain adjustment
-	245			// playback volume
+	4,			    // number of voices
+	100,			// playback volume
+	REGION_SOUND1   // waveform PROM region
 };
 
 static struct GfxLayout charlayout =
@@ -769,7 +769,6 @@ WRITE_HANDLER(bosco_customio_data_2_w)
 		if (offset == 2)
 		{
 			// customio_2[0] selects the phrase 1..5
-			sample_set_volume(4, 200);
 			switch (customio_2[0])
 			{
 			case 1: // Blast Off
@@ -788,6 +787,8 @@ WRITE_HANDLER(bosco_customio_data_2_w)
 				if (s_bosco_conditionRed >= 0)   sample_start(4, s_bosco_conditionRed, 0);
 				break;
 			}
+			// Must follow sample_start, which resets the channel to 255.
+			//sample_set_volume(4, 200);
 		}
 		break;
 	}
@@ -1455,7 +1456,7 @@ AAE_DRIVER_BEGIN(drv_bosco, "bosco", "Bosconian")
 AAE_DRIVER_ROM(rom_bosco)
 AAE_DRIVER_FUNCS(&init_bosco, &run_bosco, &end_bosco)
 AAE_DRIVER_INPUT(input_ports_bosco)
-AAE_DRIVER_SAMPLES(bosco_samples)
+AAE_DRIVER_SAMPLES(bosco_samples, 175)
 AAE_DRIVER_ART_NONE()
 AAE_DRIVER_CPUS(
 	AAE_CPU_ENTRY(CPU_MZ80, 3072000, 400, 1, INT_TYPE_INT, &boscoint1, boscoCPU1_Read, boscoCPU1_Write, boscoPortRead, boscoPortWrite, nullptr, nullptr),

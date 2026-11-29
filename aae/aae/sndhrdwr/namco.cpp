@@ -323,6 +323,8 @@ int namco_sh_start(struct namco_interface* intf)
 
 	/* current AAE path is still mono */
 	stream_start(namco_channel, 0, 16, fps);
+	/* intf->volume is a 0..255 mixer byte, like the other chips. */
+	sample_set_volume_mixer(namco_channel, intf->volume);
 	/* Tell the mixer this stream is at emulation_rate, not SYS_FREQ. The mix
 	   loop will resample to the output rate inline via its fractional position. */
 	stream_set_native_rate(namco_channel, emulation_rate);

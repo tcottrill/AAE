@@ -105,7 +105,7 @@ static UINT32 sound_overrun_count = 0;
 static struct TMS5220interface tms5220_interface =
 {
 	672000,     /* clock speed = MASTER_CLOCK/2/9 (MAME 0.159), was 640000 */
-	255,        /* volume */
+	128,        /* volume */
 	0           /* IRQ handler */
 };
 
@@ -114,7 +114,7 @@ static struct POKEYinterface pokey_interface =
 {
 	4,			/* 4 chips */
 	1512000,	/* MASTER_CLOCK/8 (MAME 0.159), was 1500000 */
-	{ 64, 64, 64, 64 },	/* volume */
+	{ 51, 51, 51, 51 },	/* volume */
 	/* The 8 pot handlers */
 	{ 0, 0, 0, 0 },
 	{ 0, 0, 0, 0 },

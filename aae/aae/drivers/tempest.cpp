@@ -331,7 +331,7 @@ static struct POKEYinterface pokey_interface =
 {
 	2,			/* 4 chips */
 	1512000,
-	{ 150, 150 },
+	{ 128, 128 },
 	{ 0, 0 },
 	{ 0, 0 },
 	{ 0, 0 },

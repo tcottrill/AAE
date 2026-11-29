@@ -177,6 +177,9 @@ set(AAE_CORE_SOURCES
     aae/aae/sndhrdwr/galsnd_stream.cpp
     aae/aae/sndhrdwr/namco.cpp
     aae/aae/sndhrdwr/segag80snd.cpp
+    aae/aae/sndhrdwr/segaspeech.cpp
+    aae/aae/sndhrdwr/segausb.cpp
+    aae/aae/sndhrdwr/sp0250.cpp
     aae/aae/sndhrdwr/cinematronics_sound.cpp
     aae/aae/sndhrdwr/dac.cpp
     aae/aae/sndhrdwr/exidy440_sound.cpp
@@ -206,11 +209,11 @@ set(AAE_CORE_SOURCES
     aae/aae/vidhrdwr/vertigo_video.cpp
     aae/aae/vidhrdwr/xevious_video.cpp
 )
-# 125 = aae_core.vcxproj's <ClCompile> entries minus vidhrdwr/aae_avg.cpp,
+# 128 = aae_core.vcxproj's <ClCompile> entries minus vidhrdwr/aae_avg.cpp,
 # which the vcxproj lists but marks ExcludedFromBuild (retired AVG path).
 list(LENGTH AAE_CORE_SOURCES _aae_core_count)
-if(NOT _aae_core_count EQUAL 125)
-    message(FATAL_ERROR "aae_core source list has ${_aae_core_count} entries, expected 125 - it has drifted from aae/aae_core.vcxproj")
+if(NOT _aae_core_count EQUAL 128)
+    message(FATAL_ERROR "aae_core source list has ${_aae_core_count} entries, expected 128 - it has drifted from aae/aae_core.vcxproj")
 endif()
 
 # -----------------------------------------------------------------------------

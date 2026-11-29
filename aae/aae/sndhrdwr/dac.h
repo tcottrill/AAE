@@ -24,7 +24,7 @@
 /* Interface structure passed to DAC_sh_start() */
 struct DACinterface {
     int num;                      /* number of DAC channels (max MAX_DAC) */
-    int mixing_level[MAX_DAC];    /* per-channel volume, 0..100 percent */
+    int mixing_level[MAX_DAC];    /* per-channel mixer volume, 0..255 (like the other chips) */
 };
 
 /* Lifecycle */

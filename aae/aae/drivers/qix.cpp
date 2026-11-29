@@ -459,7 +459,7 @@ MEM_END
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-static const struct DACinterface qix_dac_intf = { 1, { 100 } };
+static const struct DACinterface qix_dac_intf = { 1, { 255 } };
 
 int init_qix(void)
 {

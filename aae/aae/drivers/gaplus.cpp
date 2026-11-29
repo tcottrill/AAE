@@ -51,7 +51,7 @@ static struct namco_interface namco_interface =
 {
 	24576000 / 1024,	/* 24000Hz sample rate */
 	8,	 			/* number of voices */
-	200,			/* playback volume */
+	145,			/* playback volume */
 	REGION_SOUND1,
    0	/* memory region */
 };
@@ -1038,7 +1038,7 @@ AAE_DRIVER_BEGIN(drv_gaplus, "gaplus", "gaplus (US)")
 AAE_DRIVER_ROM(rom_gaplus)
 AAE_DRIVER_FUNCS(&init_gaplus, &run_gaplus, &end_gaplus)
 AAE_DRIVER_INPUT(input_ports_gaplus)
-AAE_DRIVER_SAMPLES(gaplus_sample_names)
+AAE_DRIVER_SAMPLES(gaplus_sample_names, 204)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

@@ -371,7 +371,7 @@ PORT_END
 static struct DACinterface dkong_dac_interface =
 {
 	1,
-	{ 55 }
+	{ 140 }
 };
 
 static const char* dkong_samples[] =
@@ -516,7 +516,7 @@ AAE_DRIVER_BEGIN(drv_dkong, "dkong", "Donkey Kong (US)")
 AAE_DRIVER_ROM(rom_dkong)
 AAE_DRIVER_FUNCS(&init_dkong, &run_dkong, &end_dkong)
 AAE_DRIVER_INPUT(input_ports_dkong)
-AAE_DRIVER_SAMPLES(dkong_samples)
+AAE_DRIVER_SAMPLES(dkong_samples, 64)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
@@ -827,7 +827,7 @@ AAE_DRIVER_BEGIN(drv_dkongjr, "dkongjr", "Donkey Kong Junior (US)")
 AAE_DRIVER_ROM(rom_dkongjr)
 AAE_DRIVER_FUNCS(&init_dkongjr, &run_dkong, &end_dkong)
 AAE_DRIVER_INPUT(input_ports_dkong)
-AAE_DRIVER_SAMPLES(dkongjr_samples)
+AAE_DRIVER_SAMPLES(dkongjr_samples, 64)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

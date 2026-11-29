@@ -147,7 +147,7 @@ static const AY8910Config irem_ay8910_cfg =
 {
 	2,                       // 2 chips
 	3579545 / 4,             // 894886 Hz
-	{ 60, 60 },              // mixing levels
+	{ 51, 51 },            // mixing levels
 	{ irem_soundlatch_read, nullptr },   // port A reads
 	{ nullptr, nullptr },                // port B reads
 	{ nullptr, irem_analog_w },          // port A writes
@@ -160,7 +160,7 @@ static const struct MSM5205interface irem_msm5205_intf =
 	384000,                  // 384 kHz
 	{ irem_adpcm_int, nullptr },         // VCLK interrupt (chip 0 only)
 	{ MSM5205_S96_4B, MSM5205_SEX_4B },  // default 4 kHz; changed at run time
-	{ 100, 100 },
+	{ 255, 255 },
 };
 
 int irem_sound_start(void)

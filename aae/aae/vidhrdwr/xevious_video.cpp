@@ -6,18 +6,36 @@
 //   
 //
 // Video architecture:
-//   - Background: 32x64 tilemap, 2bpp (512 tiles), scrollable X/Y
-//   - Foreground: 32x64 tilemap, 1bpp (512 chars), scrollable X/Y
+//   - Background: 64x32 tilemap, 2bpp (512 tiles), scrollable X/Y
+//   - Foreground: 64x32 tilemap, 1bpp (512 chars), scrollable X/Y
 //   - Sprites:    3 sets (128+128+64), 3bpp, multi-size (16x16, 16x32,
 //                 32x16, 32x32)
 //   - Palette:    128 colors from 3x256x4 PROMs
 //   - Color:      bg via lookup PROM, sprites via lookup PROM,
 //                 foreground maps directly to palette index
 //
+// ORIENTATION
+// -----------
+// Everything here is drawn in the hardware's native landscape frame: 36
+// tiles across (288px) by 28 down (224px), the tilemaps 64 columns by 32
+// rows, the long scroll running along X.  The driver's
+// ORIENTATION_ROTATE_90 turns the finished frame into the 224x288 portrait
+// picture at the final blit (raster_emit.cpp), exactly as for Galaga, Dig
+// Dug and Mappy.  drawgfx and copybitmap never look at the orientation, so
+// nothing in this file rotates anything.
+//
+// The MAME 0.34 code this was ported from drew a pre-rotated upright frame
+// instead.  A point (ux, uy) of that upright 224x288 frame is the native
+// point (uy, 223 - ux), and an upright X flip is a native Y flip (and the
+// reverse).  Every coordinate below is the 0.34 one put through that
+// mapping; the results are the MAME 0.36 native formulas.  The GFX layouts
+// in drivers/xevious.cpp are the matching native ones: this file, those
+// layouts and the driver's ORIENTATION/SCREEN line must change together.
+//
 // Bitmap ownership:
 //   main_bitmap -- allocated by OSD layer, do NOT alloc/free here.
-//   tmpbitmap1  -- foreground tilemap cache (32*8 x 64*8)
-//   tmpbitmap2  -- background tilemap cache (32*8 x 64*8)
+//   tmpbitmap1  -- foreground tilemap cache (64*8 x 32*8)
+//   tmpbitmap2  -- background tilemap cache (64*8 x 32*8)
 //   dirtybuffer -- foreground dirty flags (generic_vh_start)
 //   dirtybuffer2 -- background dirty flags (allocated here)
 // ============================================================================
@@ -46,19 +64,20 @@ static int flip;
 // ---------------------------------------------------------------------------
 // xevious_copy_scroll_xy
 // Composite a full-screen XY-scrolling playfield with copybitmap instead of
-// copyscrollbitmap. copyscrollbitmap swaps the source width/height when a
-// SWAP_XY display rotation is active, which mis-sizes these non-square
-// 256x512 tile caches and corrupts the scroll wrap when the game is rotated.
-// copybitmap ignores Machine->orientation, so wrapping against the real src
-// dimensions stays correct in any orientation. This reproduces the
-// rows==1, cols==1 path of copyscrollbitmap exactly (four wrapped passes).
+// copyscrollbitmap. copyscrollbitmap swaps the source width/height whenever
+// Machine->orientation has SWAP_XY (which it now always has: ROTATE_90),
+// which mis-sizes these non-square 512x256 tile caches and corrupts the
+// scroll wrap. copybitmap ignores Machine->orientation, so wrapping against
+// the real src dimensions stays correct in any orientation. This reproduces
+// the rows==1, cols==1 path of copyscrollbitmap exactly (four wrapped
+// passes). Do NOT replace this with copyscrollbitmap.
 // ---------------------------------------------------------------------------
 static void xevious_copy_scroll_xy(struct osd_bitmap* dest, struct osd_bitmap* src,
                                    int scrollx, int scrolly,
                                    int transparency, int transparent_color)
 {
-    const int srcw = src->width;    /* 256 */
-    const int srch = src->height;   /* 512 */
+    const int srcw = src->width;    /* 512 */
+    const int srch = src->height;   /* 256 */
 
     scrollx %= srcw; if (scrollx < 0) scrollx += srcw;
     scrolly %= srch; if (scrolly < 0) scrolly += srch;
@@ -373,8 +392,8 @@ int xevious_vh_start(void)
     }
     memset(dirtybuffer2, 1, videoram_size);
 
-    // Foreground tilemap cache (32 tiles wide x 64 tiles tall)
-    if ((tmpbitmap1 = osd_create_bitmap(32 * 8, 64 * 8)) == nullptr)
+    // Foreground tilemap cache (native frame: 64 tiles wide x 32 tiles tall)
+    if ((tmpbitmap1 = osd_create_bitmap(64 * 8, 32 * 8)) == nullptr)
     {
         free(dirtybuffer2);
         free(dirtybuffer);
@@ -383,8 +402,8 @@ int xevious_vh_start(void)
         return 1;
     }
 
-    // Background tilemap cache
-    if ((tmpbitmap2 = osd_create_bitmap(32 * 8, 64 * 8)) == nullptr)
+    // Background tilemap cache (same 64x32 tile shape)
+    if ((tmpbitmap2 = osd_create_bitmap(64 * 8, 32 * 8)) == nullptr)
     {
         osd_free_bitmap(tmpbitmap1);
         tmpbitmap1 = nullptr;
@@ -438,6 +457,8 @@ void xevious_vh_screenrefresh(void)
     int offs, sx, sy;
 
     // --- Update tile caches ---
+    // Native tilemap: 64 columns by 32 rows, row-major (offs = 64*row + col).
+    // Attribute bit 6 flips a tile along native X, bit 7 along native Y.
     for (offs = videoram_size - 1; offs >= 0; offs--)
     {
         // Foreground
@@ -445,13 +466,13 @@ void xevious_vh_screenrefresh(void)
         {
             dirtybuffer[offs] = 0;
 
-            sx = 31 - (offs / 64);
-            sy = offs % 64;
+            sx = offs % 64;
+            sy = offs / 64;
 
             drawgfx(tmpbitmap1, Machine->gfx[0],
                     videoram[offs],
                     ((colorram[offs] & 0x03) << 4) + ((colorram[offs] >> 2) & 0x0f),
-                    colorram[offs] & 0x80, colorram[offs] & 0x40,
+                    colorram[offs] & 0x40, colorram[offs] & 0x80,
                     8 * sx, 8 * sy,
                     0, TRANSPARENCY_NONE, 0);
         }
@@ -461,30 +482,37 @@ void xevious_vh_screenrefresh(void)
         {
             dirtybuffer2[offs] = 0;
 
-            sx = 31 - (offs / 64);
-            sy = offs % 64;
+            sx = offs % 64;
+            sy = offs / 64;
 
             drawgfx(tmpbitmap2, Machine->gfx[1],
                     xevious_videoram2[offs] + 256 * (xevious_colorram2[offs] & 1),
                     ((xevious_colorram2[offs] >> 2) & 0xf) +
                         ((xevious_colorram2[offs] & 0x3) << 5) +
                         ((xevious_videoram2[offs] & 0x80) >> 3),
-                    xevious_colorram2[offs] & 0x80, xevious_colorram2[offs] & 0x40,
+                    xevious_colorram2[offs] & 0x40, xevious_colorram2[offs] & 0x80,
                     8 * sx, 8 * sy,
                     0, TRANSPARENCY_NONE, 0);
         }
     }
 
     // --- Copy background with scroll ---
+    // The "y" position register is the long scroll, native X here; the "x"
+    // register is native Y.  (0.34 upright: x = bg_x_pos - 16,
+    // y = -bg_y_pos - 20.)
     {
-        int scrollx = bg_x_pos - 16;
-        int scrolly = -bg_y_pos - 20;
+        int scrollx = -bg_y_pos - 20;
+        int scrolly = -bg_x_pos - 16;
 
         xevious_copy_scroll_xy(main_bitmap, tmpbitmap2, scrollx, scrolly,
                                TRANSPARENCY_NONE, 0);
     }
 
     // --- Draw sprites ---
+    // Positions and the piece placement of the big sprites are the MAME 0.36
+    // native ones.  The flip bits are still the ones the 0.34 code read
+    // (its upright "flipx" is the native Y flip, its "flipy" the native X
+    // flip), so the picture is unchanged by the move to the native frame.
     for (offs = 0; offs < spriteram_size; offs += 2)
     {
         if ((spriteram[offs + 1] & 0x40) == 0)
@@ -495,46 +523,46 @@ void xevious_vh_screenrefresh(void)
                       + ((spriteram_3[offs] & 0x80) >> 6);
             code  = spriteram[offs] & 0x7f;
             color = spriteram[offs + 1] & 0x7f;
-            flipx = spriteram_3[offs] & 4;
-            flipy = spriteram_3[offs + 1] & 4;
-            sx    = spriteram_2[offs] - 15;
-            sy    = spriteram_2[offs + 1] - 40
+            flipx = spriteram_3[offs + 1] & 4;
+            flipy = spriteram_3[offs] & 4;
+            sx    = spriteram_2[offs + 1] - 40
                     + 0x100 * (spriteram_3[offs + 1] & 1);
+            sy    = 28 * 8 - spriteram_2[offs] - 1;
 
-            if (spriteram_3[offs] & 2)  // double width
+            if (spriteram_3[offs] & 2)  // double size along native Y
             {
-                if (spriteram_3[offs] & 1)  // double width + double height
+                if (spriteram_3[offs] & 1)  // double along both axes (32x32)
                 {
                     code &= 0x7c;
                     drawgfx(main_bitmap, Machine->gfx[bank],
                             code + 3, color, flipx, flipy,
-                            flipx ? sx + 16 : sx, flipy ? sy : sy + 16,
+                            flipx ? sx : sx + 16, flipy ? sy - 16 : sy,
                             &Machine->drv->visible_area, TRANSPARENCY_COLOR, 0x80);
                     drawgfx(main_bitmap, Machine->gfx[bank],
                             code + 1, color, flipx, flipy,
-                            flipx ? sx : sx + 16, flipy ? sy : sy + 16,
+                            flipx ? sx : sx + 16, flipy ? sy : sy - 16,
                             &Machine->drv->visible_area, TRANSPARENCY_COLOR, 0x80);
                 }
                 code &= 0x7d;
                 drawgfx(main_bitmap, Machine->gfx[bank],
                         code + 2, color, flipx, flipy,
-                        flipx ? sx + 16 : sx, flipy ? sy + 16 : sy,
+                        flipx ? sx + 16 : sx, flipy ? sy - 16 : sy,
                         &Machine->drv->visible_area, TRANSPARENCY_COLOR, 0x80);
                 drawgfx(main_bitmap, Machine->gfx[bank],
                         code, color, flipx, flipy,
-                        flipx ? sx : sx + 16, flipy ? sy + 16 : sy,
+                        flipx ? sx + 16 : sx, flipy ? sy : sy - 16,
                         &Machine->drv->visible_area, TRANSPARENCY_COLOR, 0x80);
             }
-            else if (spriteram_3[offs] & 1)  // double height
+            else if (spriteram_3[offs] & 1)  // double size along native X
             {
                 code &= 0x7e;
                 drawgfx(main_bitmap, Machine->gfx[bank],
                         code, color, flipx, flipy,
-                        flipx ? sx + 16 : sx, flipy ? sy + 16 : sy,
+                        flipx ? sx + 16 : sx, flipy ? sy - 16 : sy,
                         &Machine->drv->visible_area, TRANSPARENCY_COLOR, 0x80);
                 drawgfx(main_bitmap, Machine->gfx[bank],
                         code + 1, color, flipx, flipy,
-                        flipx ? sx + 16 : sx, flipy ? sy : sy + 16,
+                        flipx ? sx : sx + 16, flipy ? sy - 16 : sy,
                         &Machine->drv->visible_area, TRANSPARENCY_COLOR, 0x80);
             }
             else  // normal 16x16
@@ -548,9 +576,10 @@ void xevious_vh_screenrefresh(void)
     }
 
     // --- Copy foreground with scroll ---
+    // (0.34 upright: x = fo_x_pos - 14, y = -fo_y_pos - 32.)
     {
-        int scrollx = fo_x_pos - 14;
-        int scrolly = -fo_y_pos - 32;
+        int scrollx = -fo_y_pos - 32;
+        int scrolly = -fo_x_pos - 18;
 
         xevious_copy_scroll_xy(main_bitmap, tmpbitmap1, scrollx, scrolly,
                                TRANSPARENCY_COLOR, 0x80);

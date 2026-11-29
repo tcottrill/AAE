@@ -17,11 +17,14 @@
 #define AAE_DRIVER_INPUT(inputs) \
     (inputs),
 
-#define AAE_DRIVER_SAMPLES(samples) \
-    (samples),
+// Emits AAEDriver::game_samples and sample_volume. volume is 0..255, LINEAR
+// (MAME Samplesinterface volume): 255 = unity, 0 = silent. It scales only the
+// mixer's SAMPLE group, not chips or ambient channels.
+#define AAE_DRIVER_SAMPLES(samples, volume) \
+    (samples), (volume),
 
 #define AAE_DRIVER_SAMPLES_NONE() \
-    nullptr,
+    nullptr, 255,
 
 #define AAE_DRIVER_ART(art) \
     (art),
@@ -130,17 +133,13 @@
 #define AAE_DRIVER_ROM_DECRYPT_CLONE_OF(fn, parent) \
     (fn), (parent),
 
-// ==== Optional per-game sound trims ==========================================
-// Emits AAEDriver::sample_trim, chip_trim (0..255; 0 = no trim). It must be
-// the LAST macro before AAE_DRIVER_END, after AAE_DRIVER_ROM_DECRYPT /
-// AAE_DRIVER_CLONE_OF when a driver uses those. A driver that uses neither
-// must emit AAE_DRIVER_STANDALONE() first so the two fields in between are
-// filled; otherwise the trims would land in rom_decrypt / parent.
+// ==== Standalone (no decrypt, no parent) =====================================
+// Emits AAEDriver::rom_decrypt and parent as nullptr. Optional: the trailing
+// fields value-initialize to nullptr anyway, so it only makes an explicit
+// "not a clone, no decrypt" marker in place of AAE_DRIVER_ROM_DECRYPT /
+// AAE_DRIVER_CLONE_OF.
 #define AAE_DRIVER_STANDALONE() \
     nullptr, nullptr,
-
-#define AAE_DRIVER_SOUND_TRIM(sample_, chip_) \
-    (sample_), (chip_),
 
 // ==== Epilog =================================================================
 #define AAE_DRIVER_END() };

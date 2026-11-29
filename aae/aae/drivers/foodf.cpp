@@ -187,7 +187,7 @@ static struct POKEYinterface foodf_pokey_interface =
 {
 	3,	/* 3 chips */
 	600000,	/* .6 MHz */
-	{ 33, 33, 33 },
+	{ 84, 84, 84 },
 	/* The 8 pot handlers */
 	{ pot_r, 0, 0 },
 	{ pot_r, 0, 0 },

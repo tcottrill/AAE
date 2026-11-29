@@ -192,10 +192,9 @@
 //   void sample_set_volume_percent(chanid, pct)    // pct: 0..100
 //   int  sample_get_volume_percent(chanid)         // returns 0..100
 //   void sample_set_volume_mixer(chanid, vol)      // legacy alias of sample_set_volume
-//       Volume uses a perceptual dB-tapered curve:
-//         0-5%   : quadratic ramp in dB (-80 to -12 dB) -- fine control at low levels
-//         5-100% : linear in dB (-12 to 0 dB) -- smooth perceptual midrange
-//       The 0..255 byte value is mapped through this curve via VolumeByteToLinear().
+//       Per-channel volume is LINEAR: gain = vol/255 (VolumeByteToLinear()).
+//       Only the user-facing levels (master, SAMPLE/CHIP group knobs)
+//       use the squared taper gain = x*x (VolumeNormalizedToLinear()).
 //       For voice-path channels, also updates the backend voice gain via
 //       IAudioBackend::VoiceSetVolume.
 //
@@ -222,8 +221,9 @@
 //
 // VOLUME CONVERSION HELPERS
 // -------------------------
-//   VolumeByteToLinear(int 0..255) -> float   // 0..255 -> dB-tapered linear gain
-//   VolumePercentToLinear(int 0..100) -> float // 0..100% -> dB-tapered linear gain
+//   VolumeByteToLinear(int 0..255) -> float   // per-channel byte -> linear gain (v/255)
+//   VolumeKnobByteToLinear(int 0..255) -> float // user knob byte -> squared taper (x*x)
+//   VolumePercentToLinear(int 0..100) -> float // 0..100% user knob -> squared taper (x*x)
 //   Volume255ToPercent(int 0..255) -> int      // 0..255 -> 0..100 (rounded)
 //   VolPercentToByte(int 0..100) -> int        // 0..100 -> 0..255 (rounded)
 //   VolByteToPercent(int 0..255) -> int        // 0..255 -> 0..100 (rounded)
@@ -241,8 +241,8 @@
 //   void  mixer_set_master_volume_255(int v)          // convenience: 0..255 -> percent
 //
 // Master volume is applied on the backend's mastering voice
-// (IAudioBackend::SetMasterVolume). Default is 80% on the perceptual curve
-// (~0.748 linear, ~-2.5 dB) set during mixer_init. While pause_audio() holds
+// (IAudioBackend::SetMasterVolume). Default is 80% on the squared taper
+// (0.64 linear, ~-3.9 dB) set during mixer_init. While pause_audio() holds
 // the backend muted, mixer_set_master_volume() only records the new level;
 // restore_audio() pushes it, and mixer_get_master_volume() reads 0 meanwhile.
 //
@@ -254,9 +254,10 @@
 //
 // Two user knobs layered over per-channel volume: MIXER_GROUP_SAMPLE for
 // sample_start / sample_start_mixer channels and MIXER_GROUP_CHIP for
-// stream_start channels. Applied gain = curve(ch.volume) * curve(group) * curve(driver trim).
+// stream_start channels. Applied gain = linear(ch.volume) * taper(group)
+// [* linear(driver sample volume), SAMPLE group only].
 // Reserved ambient channels (17..19) are in no group. See mixer_groups.h.
-//   void  mixer_set_group_trim(int group, int trim255)  // per-game, from the driver
+//   void  mixer_set_driver_sample_volume(int vol255)  // per-game, from the driver
 //
 // PARAMETER SWEEPS (RAMPS)
 // ------------------------
@@ -456,33 +457,18 @@ static inline int Volume255ToPercent(int v255)
 	return (v255 * 100 + 127) / 255;
 }
 
-// Canonical perceptual volume curve. Takes normalized 0..1 input and returns
-// linear gain. Every volume API (byte, percent, master) routes through this
-// single function so all paths produce identical perceptual response.
+// User-facing audio taper. Takes a normalized 0..1 knob position and returns
+// linear gain = x*x (squared audio taper). Used for the user's levels only:
+// master volume percent and the SAMPLE / CHIP group knobs. Per-channel values (chip mixing levels, sample volumes) are NOT
+// tapered; see VolumeByteToLinear, which is linear.
 //
-//   0.00 -> ~-80 dB (effectively silent)
-//   0.05 -> -12 dB
-//   0.50 -> ~-6  dB
-//   1.00 -> 0   dB
-//
-// Implementation:
-//   0..5%   -> quadratic ramp in dB from -80 dB up to -12 dB
-//   5..100% -> linear in dB from -12 dB up to 0 dB
+//   0.00 -> 0 (exactly silent)
+//   0.50 -> 0.25 (-12 dB)
+//   1.00 -> 1 (bit-exact unity)
 static inline float VolumeNormalizedToLinear(float x) noexcept
 {
 	x = std::clamp(x, 0.0f, 1.0f);
-	float dB;
-	if (x <= 0.05f) {
-		// 0..0.05 -> -80..-12 dB (quadratic makes the very-low range feel controllable)
-		const float y = x / 0.05f;           // 0..1
-		dB = -80.0f + 68.0f * (y * y);       // hits -12 dB at 5%
-	}
-	else {
-		// 0.05..1.0 -> -12..0 dB (linear in dB gives ~ -6 dB around the mid)
-		const float y = (x - 0.05f) / 0.95f; // 0..1
-		dB = -12.0f + 12.0f * y;             // -12 dB at 5%, 0 dB at 100%
-	}
-	return std::pow(10.0f, dB / 20.0f);
+	return x * x;
 }
 
 static inline float VolumePercentToLinear(int percent) noexcept
@@ -576,11 +562,18 @@ sample_set_volume(ch, vol255);
 If a UI gives 0-100:
 sample_set_volume(ch, VolPercentToByte(uiPercent));
 */
-// Byte (0..255) -> linear gain, routed through the canonical perceptual curve.
-// Produces the same gain as VolumePercentToLinear for equivalent inputs
-// (e.g. byte 128 ~= 50%, both yield ~ -6 dB), so legacy 0..255 callers and
-// modern 0..100 callers stay in sync.
+// Per-channel byte (0..255) -> LINEAR gain = vol/255. This is the channel's own
+// level as a driver or chip emulator set it (sample_set_volume*, chip mixing
+// level): no taper. Byte 255 is bit-exact 1.0f, byte 0 is exactly 0.
 inline float VolumeByteToLinear(int vol255) noexcept
+{
+	vol255 = std::clamp(vol255, 0, 255);
+	return static_cast<float>(vol255) / 255.0f;
+}
+
+// User-facing byte knob (group volume), 0..255 -> gain through
+// the squared taper, same as the master volume (255 is bit-exact unity).
+inline float VolumeKnobByteToLinear(int vol255) noexcept
 {
 	vol255 = std::clamp(vol255, 0, 255);
 	return VolumeNormalizedToLinear(static_cast<float>(vol255) / 255.0f);
@@ -609,7 +602,7 @@ inline void mixer_set_master_volume_255(int vol255) {
 }
 
 // Group volumes (see mixer_groups.h). group is a MixerGroup value; volume255
-// is 0..255 through the same perceptual curve as MAIN VOLUME, 255 = identity.
+// is 0..255 through the same squared taper as MAIN VOLUME, 255 = identity.
 // Setting a group re-derives the applied gain of every channel in that group
 // immediately (voice path and software mixer), so it is safe to drive from a
 // menu keypress. The one exception is a software-mixer channel mid
@@ -618,11 +611,14 @@ inline void mixer_set_master_volume_255(int vol255) {
 void mixer_set_group_volume(int group, int volume255);
 int  mixer_get_group_volume(int group);   // 0..255; 255 for an invalid group
 
-// Per-game trims declared by the driver (AAE_DRIVER_SOUND_TRIM), multiplied
-// under the group volume. Not user-visible. mixer_init resets both to 255;
-// the emulator applies the running driver's values right after it.
-void mixer_set_group_trim(int group, int trim255);
-int  mixer_get_group_trim(int group);   // 0..255; 255 for an invalid group
+// Per-game sample volume declared by the driver (second argument of
+// AAE_DRIVER_SAMPLES, MAME Samplesinterface volume). LINEAR 0..255, multiplied
+// into the SAMPLE group only (chips and ambient channels are untouched), and
+// independent of per-channel volume so sample_start cannot reset it. Not
+// user-visible. mixer_init resets it to 255; the emulator applies the running
+// driver's value right after it.
+void mixer_set_driver_sample_volume(int volume255);
+int  mixer_get_driver_sample_volume();   // 0..255
 
 // Mixer core functions
 int mixer_init(int rate, int fps);

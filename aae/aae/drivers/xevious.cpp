@@ -329,18 +329,16 @@ WRITE_HANDLER(xevious_customio_w)
 {
 	customio_command = data;
 
+	// One timer, as MAME 0.61: each command restarts it, 0x10 stops it.
+	// (A new timer per command left earlier ones running.)
 	switch (data)
 	{
 	case 0x10:
-		if (nmi_timer > -1)
-		{
-			timer_remove(nmi_timer);
-			nmi_timer = -1;
-		}
+		timer_enable(nmi_timer, 0);
 		return;
 	}
 
-	nmi_timer = timer_set(TIME_IN_USEC(50), CPU0, 0, xevious_nmi_generate);
+	timer_adjust(nmi_timer, TIME_IN_USEC(50), 0, TIME_IN_USEC(50));
 }
 
 // ============================================================================
@@ -557,10 +555,10 @@ PORT_END
 
 static struct namco_interface xevious_namco_interface =
 {
-	3125000 / 32,   // sample rate
+	18432000 / 6 / 32,   // sample rate
 	3,              // number of voices
-	255,            // playback volume
-	6,              // memory region (sound PROM)
+	100,            // playback volume
+	REGION_SOUND1,   // memory region (sound PROM)
 	0               // mono
 };
 
@@ -596,7 +594,7 @@ int init_xevious(void)
 	rom2b = memory_region(REGION_GFX4) + 0x1000;
 	rom2c = memory_region(REGION_GFX4) + 0x3000;
 
-	nmi_timer = 0;
+	nmi_timer = timer_alloc(xevious_nmi_generate, CPU0);	// dormant until a custom I/O command
 
 	interrupt_enable_1 = 0;
 	interrupt_enable_2 = 0;
@@ -655,15 +653,22 @@ void end_xevious(void)
 {
 	xevious_vh_stop();
 
-	if (nmi_timer)
+	if (nmi_timer > -1)
 	{
 		timer_remove(nmi_timer);
-		nmi_timer = 0;
+		nmi_timer = -1;
 	}
 }
 
 // ============================================================================
 // GFX layouts
+//
+// These decode the ROMs in the hardware's native (landscape) frame: straight
+// row-major, the same tables MAME 0.36 and later use.  The game is a
+// vertical-monitor cabinet, so the driver's ORIENTATION_ROTATE_90 turns the
+// finished 288x224 frame into the 224x288 portrait picture.  The tables this
+// driver was first ported with (MAME 0.34) had that quarter turn baked in
+// (x/y offsets exchanged, the new y list reversed); do not mix the two.
 // ============================================================================
 
 // Foreground characters: 8x8, 1bpp, 512 chars
@@ -673,8 +678,8 @@ static struct GfxLayout charlayout =
 	512,        // 512 characters
 	1,          // 1 bit per pixel
 	{ 0 },
-	{ 7 * 8, 6 * 8, 5 * 8, 4 * 8, 3 * 8, 2 * 8, 1 * 8, 0 * 8 },
 	{ 0, 1, 2, 3, 4, 5, 6, 7 },
+	{ 0 * 8, 1 * 8, 2 * 8, 3 * 8, 4 * 8, 5 * 8, 6 * 8, 7 * 8 },
 	8 * 8         // 8 bytes per char
 };
 
@@ -685,8 +690,8 @@ static struct GfxLayout bgcharlayout =
 	512,
 	2,
 	{ 0, 512 * 8 * 8 },
-	{ 7 * 8, 6 * 8, 5 * 8, 4 * 8, 3 * 8, 2 * 8, 1 * 8, 0 * 8 },
 	{ 0, 1, 2, 3, 4, 5, 6, 7 },
+	{ 0 * 8, 1 * 8, 2 * 8, 3 * 8, 4 * 8, 5 * 8, 6 * 8, 7 * 8 },
 	8 * 8
 };
 
@@ -697,10 +702,10 @@ static struct GfxLayout spritelayout1 =
 	128,
 	3,
 	{ 128 * 64 * 8 + 4, 0, 4 },
-	{ 39 * 8, 38 * 8, 37 * 8, 36 * 8, 35 * 8, 34 * 8, 33 * 8, 32 * 8,
-	   7 * 8,  6 * 8,  5 * 8,  4 * 8,  3 * 8,  2 * 8,  1 * 8,  0 * 8 },
 	{ 0, 1, 2, 3, 8 * 8 + 0, 8 * 8 + 1, 8 * 8 + 2, 8 * 8 + 3,
 	  16 * 8 + 0, 16 * 8 + 1, 16 * 8 + 2, 16 * 8 + 3, 24 * 8 + 0, 24 * 8 + 1, 24 * 8 + 2, 24 * 8 + 3 },
+	{  0 * 8,  1 * 8,  2 * 8,  3 * 8,  4 * 8,  5 * 8,  6 * 8,  7 * 8,
+	  32 * 8, 33 * 8, 34 * 8, 35 * 8, 36 * 8, 37 * 8, 38 * 8, 39 * 8 },
 	64 * 8
 };
 
@@ -711,10 +716,10 @@ static struct GfxLayout spritelayout2 =
 	128,
 	3,
 	{ 0, 128 * 64 * 8, 128 * 64 * 8 + 4 },
-	{ 39 * 8, 38 * 8, 37 * 8, 36 * 8, 35 * 8, 34 * 8, 33 * 8, 32 * 8,
-	   7 * 8,  6 * 8,  5 * 8,  4 * 8,  3 * 8,  2 * 8,  1 * 8,  0 * 8 },
 	{ 0, 1, 2, 3, 8 * 8 + 0, 8 * 8 + 1, 8 * 8 + 2, 8 * 8 + 3,
 	  16 * 8 + 0, 16 * 8 + 1, 16 * 8 + 2, 16 * 8 + 3, 24 * 8 + 0, 24 * 8 + 1, 24 * 8 + 2, 24 * 8 + 3 },
+	{  0 * 8,  1 * 8,  2 * 8,  3 * 8,  4 * 8,  5 * 8,  6 * 8,  7 * 8,
+	  32 * 8, 33 * 8, 34 * 8, 35 * 8, 36 * 8, 37 * 8, 38 * 8, 39 * 8 },
 	64 * 8
 };
 
@@ -725,10 +730,10 @@ static struct GfxLayout spritelayout3 =
 	64,
 	3,
 	{ 64 * 64 * 8, 0, 4 },
-	{ 39 * 8, 38 * 8, 37 * 8, 36 * 8, 35 * 8, 34 * 8, 33 * 8, 32 * 8,
-	   7 * 8,  6 * 8,  5 * 8,  4 * 8,  3 * 8,  2 * 8,  1 * 8,  0 * 8 },
 	{ 0, 1, 2, 3, 8 * 8 + 0, 8 * 8 + 1, 8 * 8 + 2, 8 * 8 + 3,
 	  16 * 8 + 0, 16 * 8 + 1, 16 * 8 + 2, 16 * 8 + 3, 24 * 8 + 0, 24 * 8 + 1, 24 * 8 + 2, 24 * 8 + 3 },
+	{  0 * 8,  1 * 8,  2 * 8,  3 * 8,  4 * 8,  5 * 8,  6 * 8,  7 * 8,
+	  32 * 8, 33 * 8, 34 * 8, 35 * 8, 36 * 8, 37 * 8, 38 * 8, 39 * 8 },
 	64 * 8
 };
 
@@ -891,14 +896,14 @@ AAE_DRIVER_BEGIN(drv_xevious, "xevious", "Xevious (Namco)")
 AAE_DRIVER_ROM(rom_xevious)
 AAE_DRIVER_FUNCS(&init_xevious, &run_xevious, &end_xevious)
 AAE_DRIVER_INPUT(input_ports_xevious)
-AAE_DRIVER_SAMPLES(xevious_samples)
+AAE_DRIVER_SAMPLES(xevious_samples, 204)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
 	// CPU0 -- Master
 	AAE_CPU_ENTRY(
 		CPU_MZ80,
-		3125000,        // 3.125 MHz
+		18432000 / 6,        // 3.072 MHz
 		400,            // divisions
 		1,              // interrupts per frame
 		INT_TYPE_INT,
@@ -913,7 +918,7 @@ AAE_DRIVER_CPUS(
 	// CPU1 -- Motion
 	AAE_CPU_ENTRY(
 		CPU_MZ80,
-		3125000,
+		18432000 / 6,  // 3.072 MHz
 		400,
 		1,
 		INT_TYPE_INT,
@@ -928,7 +933,7 @@ AAE_DRIVER_CPUS(
 	// CPU2 -- Sound
 	AAE_CPU_ENTRY(
 		CPU_MZ80,
-		3125000,
+		18432000 / 6,  // 3.072 MHz
 		400,
 		2,              // 2 interrupts per frame for sound CPU
 		INT_TYPE_INT,
@@ -943,8 +948,11 @@ AAE_DRIVER_CPUS(
 	AAE_CPU_NONE_ENTRY()
 )
 
-AAE_DRIVER_VIDEO_CORE(60, DEFAULT_60HZ_VBLANK_DURATION, VIDEO_TYPE_RASTER_COLOR | VIDEO_SUPPORTS_DIRTY, ORIENTATION_DEFAULT)
-AAE_DRIVER_SCREEN(28 * 8, 36 * 8, 0, 28 * 8 - 1, 0, 36 * 8 - 1)
+// Native frame is 36x28 tiles (288x224); ROTATE_90 gives the 224x288 portrait
+// picture.  xevious_video.cpp and the GFX layouts above draw in that native
+// frame, so this line, the layouts and the video file change together.
+AAE_DRIVER_VIDEO_CORE(60, DEFAULT_60HZ_VBLANK_DURATION, VIDEO_TYPE_RASTER_COLOR | VIDEO_SUPPORTS_DIRTY, ORIENTATION_ROTATE_90)
+AAE_DRIVER_SCREEN(36 * 8, 28 * 8, 0, 36 * 8 - 1, 0, 28 * 8 - 1)
 AAE_DRIVER_RASTER(xevious_gfxdecodeinfo, 128 + 1, 128 * 4 + 64 * 8 + 64 * 2, xevious_vh_convert_color_prom)
 AAE_DRIVER_HISCORE_NONE()
 AAE_DRIVER_VECTORRAM(0, 0)

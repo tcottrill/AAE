@@ -907,7 +907,7 @@ INPUT_PORTS_END
 	AAE_DRIVER_ROM(rom_invaders)
 	AAE_DRIVER_FUNCS(&init_invaders, &run_invaders, &end_invaders)
 	AAE_DRIVER_INPUT(input_ports_invaders)
-	AAE_DRIVER_SAMPLES(invaders_samples)
+	AAE_DRIVER_SAMPLES(invaders_samples, 64)
 	AAE_DRIVER_ART_NONE()
 
 	AAE_DRIVER_CPUS(
@@ -944,7 +944,7 @@ INPUT_PORTS_END
 	AAE_DRIVER_ROM(rom_invadpt2)
 	AAE_DRIVER_FUNCS(&init_invadpt2, &run_invadpt2, &end_invaders)
 	AAE_DRIVER_INPUT(input_ports_invadpt2)
-	AAE_DRIVER_SAMPLES(invaders_samples)
+	AAE_DRIVER_SAMPLES(invaders_samples, 64)
 	AAE_DRIVER_ART_NONE()
 
 	AAE_DRIVER_CPUS(
@@ -981,7 +981,7 @@ INPUT_PORTS_END
 	AAE_DRIVER_ROM(rom_invaddlx)
 	AAE_DRIVER_FUNCS(&init_invaddlx, &run_invaders, &end_invaders)
 	AAE_DRIVER_INPUT(input_ports_invadpt2)
-	AAE_DRIVER_SAMPLES(invaders_samples)
+	AAE_DRIVER_SAMPLES(invaders_samples, 64)
 	AAE_DRIVER_ART_NONE()
 
 	AAE_DRIVER_CPUS(
@@ -1023,7 +1023,7 @@ AAE_DRIVER_BEGIN(drv_clowns, "clowns", "Clowns")
 AAE_DRIVER_ROM(rom_clowns)
 AAE_DRIVER_FUNCS(&init_invaders, &run_invaders, &end_invaders)
 AAE_DRIVER_INPUT(input_ports_clowns)
-AAE_DRIVER_SAMPLES(clowns_samples)
+AAE_DRIVER_SAMPLES(clowns_samples, 255)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
@@ -1060,7 +1060,7 @@ AAE_DRIVER_BEGIN(drv_clowns1, "clowns1", "Clowns Revision 1")
 AAE_DRIVER_ROM(rom_clowns1)
 AAE_DRIVER_FUNCS(&init_invaders, &run_invaders, &end_invaders)
 AAE_DRIVER_INPUT(input_ports_clowns)
-AAE_DRIVER_SAMPLES(clowns_samples)
+AAE_DRIVER_SAMPLES(clowns_samples, 255)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
@@ -1098,7 +1098,7 @@ AAE_DRIVER_BEGIN(drv_boothill, "boothill", "Boot Hill")
 AAE_DRIVER_ROM(rom_boothill)
 AAE_DRIVER_FUNCS(&init_invaders, &run_invaders, &end_invaders)
 AAE_DRIVER_INPUT(input_ports_boothill)
-AAE_DRIVER_SAMPLES(boothill_samples)
+AAE_DRIVER_SAMPLES(boothill_samples, 64)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(
@@ -1282,7 +1282,7 @@ AAE_DRIVER_BEGIN(drv_invmulti, "invmulti", "Space Invaders Multigame (Braze M8.0
 AAE_DRIVER_ROM(rom_invmulti)
 AAE_DRIVER_FUNCS(&init_invmulti, &run_invaders, &end_invaders)
 AAE_DRIVER_INPUT(input_ports_invmulti)
-AAE_DRIVER_SAMPLES(invaders_samples)
+AAE_DRIVER_SAMPLES(invaders_samples, 64)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

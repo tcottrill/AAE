@@ -635,7 +635,7 @@ AAE_DRIVER_BEGIN(drv_yiear, "yiear", "Yie Ar Kung-Fu (set 1)")
 AAE_DRIVER_ROM(rom_yiear)
 AAE_DRIVER_FUNCS(&init_yiear, &run_yiear, &end_yiear)
 AAE_DRIVER_INPUT(input_ports_yiear)
-AAE_DRIVER_SAMPLES(yiear_samples)
+AAE_DRIVER_SAMPLES(yiear_samples, 255)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

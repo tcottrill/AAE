@@ -147,7 +147,7 @@ static struct POKEYinterface pokey_interface =
 {
 	2,	/* 2 chips */
 	600000,        /* .6 MHz? (hand tuned) */
-	{ 80,80 },
+	{ 100,100 },
 	/* The 8 pot handlers: none, the DIP banks are the pin masks below */
 	{ 0, 0 },
 	{ 0, 0 },

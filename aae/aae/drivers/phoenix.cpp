@@ -987,7 +987,7 @@ AAE_DRIVER_BEGIN(drv_pleiads, "pleiads", "Pleiads (Tehkan)")
 AAE_DRIVER_ROM(rom_pleiads)
 AAE_DRIVER_FUNCS(&init_pleiads, &run_pleiads, &end_pleiads)
 AAE_DRIVER_INPUT(input_ports_pleiads)
-AAE_DRIVER_SAMPLES(pleiads_samples)
+AAE_DRIVER_SAMPLES(pleiads_samples, 255)
 AAE_DRIVER_ART_NONE()
 
 AAE_DRIVER_CPUS(

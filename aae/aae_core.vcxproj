@@ -200,6 +200,9 @@
     <ClCompile Include="aae\sndhrdwr\phoenix_audio.cpp" />
     <ClCompile Include="aae\sndhrdwr\pleiads_audio.cpp" />
     <ClCompile Include="aae\sndhrdwr\segag80snd.cpp" />
+    <ClCompile Include="aae\sndhrdwr\segaspeech.cpp" />
+    <ClCompile Include="aae\sndhrdwr\segausb.cpp" />
+    <ClCompile Include="aae\sndhrdwr\sp0250.cpp" />
     <ClCompile Include="aae\sndhrdwr\sn76477.cpp" />
     <ClCompile Include="aae\sndhrdwr\starwars_snd.cpp" />
     <ClCompile Include="aae\sndhrdwr\tms36xx.cpp" />
@@ -327,6 +330,11 @@
     <ClInclude Include="aae\sndhrdwr\phoenix_audio.h" />
     <ClInclude Include="aae\sndhrdwr\pleiads_audio.h" />
     <ClInclude Include="aae\sndhrdwr\segag80snd.h" />
+    <ClInclude Include="aae\sndhrdwr\segaspeech.h" />
+    <ClInclude Include="aae\sndhrdwr\segausb.h" />
+    <ClInclude Include="aae\sndhrdwr\g80_level.h" />
+    <ClInclude Include="aae\sndhrdwr\sp0250.h" />
+    <ClInclude Include="aae\sndhrdwr\speech_filter.h" />
     <ClInclude Include="aae\sndhrdwr\sn76477.h" />
     <ClInclude Include="aae\sndhrdwr\starwars_snd.h" />
     <ClInclude Include="aae\sndhrdwr\tms36xx.h" />

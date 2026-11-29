@@ -46,7 +46,7 @@ static struct astrocade_interface astrocade_2chip_interface =
 {
 	2,			/* Number of chips */
 	1789773,	/* Clock speed */
-	{ 255, 255 }	/* Volume */
+	{150, 150 }	/* Volume */
 };
 
 /*--------------------------------------------------------------------------
