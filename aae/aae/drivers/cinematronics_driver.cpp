@@ -138,8 +138,7 @@ static int speedfrk_gear_r(int offset)
  *  Sundance inputs
  *
  *************************************/
- // I've never seen anyone create a struct like this before, neat but confusing.
-
+ 
 static const struct
 {
 	int pad;			/* 1 = PAD1, 2 = PAD2, 0 = not a keypad bit */
@@ -448,7 +447,6 @@ int init_spacewar()
 	return 1;
 }
 
-// TODO: Add Sound to Speed Freak
 int init_speedfrk()
 {
 	init_cinemat();
