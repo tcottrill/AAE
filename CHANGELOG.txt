@@ -230,7 +230,7 @@ Added my new audio engine and updated the TMS audio code to a new cubic resample
 
 8/17/25 - 9/1/25
 Where to start. Reverted the vsync change above, it was a bad idea. 
-MAJOR REORGANIZATION: Completely changed every driver by adding a driver registry. Now the code has been reorganised to look like classic MAME with inputports and roms and samples and art in each driver, as well as a local driver config. This looks like MAME, but it's not the classic "C" style, this is a c++ object with no driver.c configuration required. To remove support for a driver, just remove the driver, no other changes needed. 
+MAJOR REORGANIZATION: Completely changed every driver by adding a driver registry. Now the code has been reorganized to look like classic MAME with inputports and roms and samples and art in each driver, as well as a local driver config. This looks like MAME, but it's not the classic "C" style, this is a c++ object with no driver.c configuration required. To remove support for a driver, just remove the driver, no other changes needed. 
 Removed gamedriver.h, gamekeys.h, gameroms.h and gamesamp.h
 Made major changes to cpu_interface.cpp. Fixed several timing bugs as well as rewrote cpu_run. get_exact_cyclecount(), now actually returns the current cycle count for the cpu selected, like it's supposed to, go figure. Added 3 new functions, aae_cpu_getscanlinecycles, aae_cpu_getcurrentcycles_in_frame and aae_cpu_getscanline. These mimic the scanline functions in MAME, and were required for depthcharge to work correctly. Corrected some code issues in cpu_z80.cpp,see z80_cpu.h for more details. 
 Added raster drivers for pacman, mspacman, bosconian, galaga, galaxian (sound needs more work) depthcharge and missile command (not working yet)
@@ -292,7 +292,7 @@ Fixed the -listromstotext command line option and added -listallgames to generat
 3/9/26-3/12/26
 Added rumble support to the controller code. 
 Upgraded the shaders to OpenGL 3, (#330) and moved ALL rendering to shaders. There should be no (very) deprecated rendering code left, just slightly deprecated. Cleaned up the existing shaders to work with the current layered rendering code. 
-I still have multiple Y flipping going on, and in some cases it's flipped twice, cancelling itself out. It's still very confusing and I'm working on that. 
+I still have multiple Y flipping going on, and in some cases it's flipped twice, canceling itself out. It's still very confusing and I'm working on that. 
 Going to move the raster rendering onto it's own modern renderer since it's the easiest, we'll switch to using regular MAME (TM) .lay files then. It's going to take a bit longer to correct the vector rendering.
 Messed around with the pokey code, I moved each pokey to it's own audio stream, redid the pokey random code but even playing tempest for 2 days I'm not sure the protection code is working. Adding save states is a big lift and shift to the existing code across the board. 
 
@@ -783,7 +783,7 @@ Linux input / window
   on X11. Failed Wayland connect falls back to X11 with the reason logged.
   Vulkan gets a Wayland surface, OpenGL an EGL context. CMake option
   AAE_WAYLAND; the flatpak gets --socket=wayland and keeps x11.
-- Windowed mode stays inside the usable work area: Wayland honours
+- Windowed mode stays inside the usable work area: Wayland honors
   xdg_toplevel.configure_bounds (larger margin fallback when none is sent);
   X11 centers in _NET_WORKAREA with PPosition hints.
 
@@ -794,7 +794,7 @@ Windows audio: audio_output setting, soundbar mode, 5.1 upmix
   global device setting, aae.ini only, applies at next game start). Resolved in
   aae_emulator.cpp into speakers / hdmi_passthrough right before the mixer_set_*
   calls; auto leaves the legacy keys untouched so Linux setups behave identically.
-- XAudio2Backend now honours it. Init queries the default render endpoint
+- XAudio2Backend now honors it. Init queries the default render endpoint
   (IMMDeviceEnumerator: friendly name + PKEY_AudioEndpoint_FormFactor) and decides
   once: SOUNDBAR (hdmi_passthrough=1, or auto + HDMI/DisplayPort/S-PDIF endpoint),
   STEREO (speakers=2), else NATIVE. SOUNDBAR: 2-channel mastering voice, a 2-channel
@@ -891,3 +891,417 @@ Asteroids bootlegs
   RAMSEL set gave PAGE SELECT ERROR in asterock's self-test).
 - meteorts uses the plain asteroid map. asterock/asteroidb/meteorts video.ini
   and video2.ini sections take the parent's rects.
+
+11/8/26
+Frontend launch errors (Yamfe)
+- MAME exit codes: 0 ok, 2 ROMs missing/unusable, 3 fatal, 4 window/GL/input
+  init, 5 unknown game, 6 bad config or option value. Cause written to stderr
+  once at exit; missing optional samples give one YAMFE_WARNING: line, exit 0.
+- -frontend (or a game name) = frontend mode: no modal dialogs, unknown game
+  exits 5 instead of opening the GUI.
+- ROM loader lists every missing / wrong-size / corrupt ROM before loading.
+- Windows returned 0 on a Raw Input failure and WM_QUIT's wParam on exit; the
+  no-graphics-API path called exit(1). All now unwind and return the result.
+- Option values (-renderer vulkan, -debug 1, -wavwrite path) are no longer
+  taken as the game name, and keep their case.
+- See docs/frontend-exit-codes.md.
+
+11/9/26
+Controllers
+- Pad B can be bound in JOY CONFIG: while the menu waits for a button the
+  pad's menu shortcuts (B back, A select, stick) are ignored and ESC only
+  cancels the capture. The A press that opens a capture is no longer bound
+  instantly. Broke Steam Input setups (virtual pad = JOY 1): QB-3, Black
+  Widow, Robotron.
+- Menu and exit dialog follow the Player 1 pad (INPUT DEVICES), not JOY 1.
+- Linux: keyboard/mouse nodes are never taken as pads; at startup full
+  gamepads get the first slots, then other pads, sticks, axis-only devices.
+- Linux: Steam's SDL_GAMECONTROLLER_IGNORE_DEVICES[_EXCEPT] honored for
+  physical pads, so Game Mode no longer shows the real pad and Steam's
+  virtual pad as two players. Virtual (uinput) pads are never hidden by it.
+- aae.ini [input] joystick_ignore = vvvv:pppp, vvvv:*, name=text (Linux,
+  and DirectInput devices on Windows).
+
+11/17/26 - 11/22/26
+HDR (Vulkan)
+- HDR10 output on HDR displays: float scene and beam targets, PQ/BT.2020
+  output, and highlight expansion so the brightest beams reach the display's
+  peak.
+- VIDEO SETUP: HDR settings, status line, shot boost, beam curve and RESET
+  TO DEFAULTS. Off by default; paper white 150 nits.
+- F12 screenshots under HDR are saved as clipped 8-bit PNGs.
+
+Windows
+- -monitor N could open on the wrong display: DPI awareness is now set
+  before the first monitor query.
+
+Controllers
+- SDL gamepad database and automapper: pads are mapped the way SDL maps
+  them, plus an optional gamecontrollerdb.txt beside aae.ini (Linux pads and
+  DirectInput pads).
+- Linux: Steam's virtual pad goes behind the physical pad when Steam did not
+  start AAE; right stick on Z/RZ for HID-layout pads.
+- Twin-stick games: Player 1's right thumbstick drives the Joy 2 directions.
+- Star Wars / ESB: the yoke calibration is held so a centered stick stays
+  centered (aae.ini starwars_yoke_cal, default 1; 0 = the game's own).
+
+POKEY
+- Core checked against the die: pot scan from pin levels, serial port,
+  two-tone, IRQ and clock pins, KBCODE, high-pass latch.
+- Warlords: SKCTL's early write replaces the CPU stall; the protection
+  check passes.
+- Food Fight and Quantum DIPs are read as POKEY pin masks.
+- Black Widow, Gravitar, Space Duel: POKEY clock 1.512 MHz, same as the
+  CPU. Space Duel's lives switch no longer flickers in self test.
+- Board audio curves for Space Duel and Asteroids Deluxe added, switched off.
+
+Timing
+- DISPLAY SYNC (VIDEO SETUP, aae.ini display_sync) for the 246 Hz Atari
+  boards (Asteroids, Asteroids Deluxe, Tempest, Vector Breakout, Quantum,
+  Black Widow, Gravitar, Space Duel, Lunar Battle). LOCK60, the default,
+  runs the whole board 2.5% slow to fit 60 Hz with no skipped pictures;
+  BOARD runs the real clocks and the 246.09375 Hz interrupt.
+- Scheduler: cycles a CPU runs past the end of a frame are carried into the
+  next frame instead of dropped.
+- Missile Command: CPU 1,171,875 Hz (was 1 MHz), the board's average.
+- Gravitar: CPU 1.512 MHz (was 1.515).
+- Timing probe (AAE_TIMING_PROBE) and a working headless build, for testing.
+
+11/23/26
+Controllers - cabinet use without a keyboard
+- Cabinet Controls (INPUT DEVICES, aae.ini [input] cabinet_controls): Start 1
+  works as a shift key. Start 1 + stick right opens the menu, Start 1 + stick
+  down pauses, Start 1 + Start 2 goes back and then exits. A plain Start 1
+  press reaches the game when the button is released. AUTO turns it on for a
+  Player 1 device that is not a gamepad; SOFTWARE SHIFT forces it on and
+  turns the gamepad chords off for the players' devices; OFF is as before.
+- Open Menu, Pause and Cancel / Exit can be bound to a joystick button in
+  JOY CONFIG (GLOBAL). The other UI hotkeys no longer appear in that list;
+  a binding made there never did anything.
+- Joystick buttons 11 to 32 can be bound (was 1 to 10).
+- A joystick reported as a hat now works as a stick, in games and in the
+  menu, on DirectInput and WinMM devices.
+- Bindings, DIP switches and analog settings are saved when their menu page
+  is left, not only when the game exits.
+- Fixed: "any button" on joystick 4 never read, so a fourth pad could not
+  dismiss the first-run notice or the controller guide.
+
+Menu - new tabbed layout
+- Tabs across the top: QUICK, VIDEO, VECTOR (MONITOR for raster games),
+  SOUND, INPUT, GAME. The menu opens on QUICK: main volume, the picture
+  settings for the running game, the artwork switches, RETURN TO GAME and
+  EXIT GAME.
+- Works with a stick and two buttons: up past the first row reaches the tab
+  bar, left/right changes tab. Gamepad shoulder buttons also change tab.
+- The first button toggles a two-state row and steps an option row.
+- Dark backdrop with an outline frame; the cursor is an outline box, shown on
+  grayed rows too; numbers are drawn as gauges; each row shows THIS GAME or
+  ALL GAMES; the footer names the controls for the row under the cursor.
+- Button and key lists: the first button offers REBIND, CLEAR or RESTORE
+  DEFAULT. Left/right no longer clears a binding. Waiting for a press cancels
+  by itself after 5 seconds.
+- Settings are saved only when changed; opening the menu no longer writes the
+  game's ini.
+- EXIT GAME and RESET GAME rows; the back button returns to the row a page
+  was opened from.
+- Removed the grayed VSYNC and DRAW 0 LINES placeholder rows.
+
+Menu - tuning the picture by eye
+- Changing a picture setting (beam, glow, CRT) folds the menu down to a strip
+  along the bottom so the game is in view at full brightness. Left/right
+  adjust, up/down step to the next picture setting, either button or a few
+  seconds' wait brings the menu back.
+- PAUSE GAME row on the QUICK tab.
+- A paused vector game is redrawn while the menu is open, so beam width,
+  corner size, smoothing and glow change the still picture. Monitor gain and
+  phosphor trail need a moving picture, so a paused game runs while the strip
+  is on either of them and is paused again when the strip moves on.
+Frontend - styles
+- The game-list screen now has styles, chosen with FRONTEND STYLE in the menu
+  (aae.ini [main] gui_style). CLASSIC is the original screen. WHEEL is new:
+  game names on a curved rail that scrolls smoothly, a detail pane (monitor
+  type, players, controls, times played) and a letter rail.
+- Shared by every style and kept in frontend.cfg: favorites (button 3),
+  recently played, play counts, and the selected game, which is now
+  remembered between runs.
+- Button 2 steps through ALL GAMES, FAVORITES and RECENTLY PLAYED.
+- Preview clips in the WHEEL style: when the selection rests on a game its
+  video clip plays in the preview box, looping and silent. Set the folder
+  with aae.ini [main] video_path; clips are <driver name>.mp4, in that folder
+  or under a first-letter subfolder. Works under OpenGL and Vulkan. Needs
+  the FFmpeg 7.1 DLLs beside aae.exe (avformat-61, avcodec-61, avutil-59,
+  swscale-8, swresample-5); without them the emulator runs as before and
+  shows snapshots only. On Linux the system's FFmpeg is used when its
+  development packages are present at build time (the Flatpak has it).
+- Snapshots: a game with no clip shows a still, <driver name>.png from
+  aae.ini [main] snap_path. No extra files needed.
+- Clones borrow from their parent set: a game shows its own clip, else its
+  parent's clip, else its own snapshot, else its parent's snapshot.
+- Year, maker and the opening of the description, from MAME's history.xml
+  (aae.ini [main] history_path). Optional; clones use their parent's entry.
+- DECK style (gui_style=deck): one framed panel like the settings menu. Tabs
+  across the top pick the list: ALL GAMES, FAVORITES, RECENT, then a tab for
+  each maker with at least three games (up to five makers; they come from
+  history.xml and are absent without it). The list is on the left with a
+  scrollbar; the right side has the preview clip or snapshot, year and maker,
+  monitor, players, controls, times played, whether the ROM set and artwork
+  are on disk, and the description. Button 2 steps to the next tab, left and
+  right jump by letter, button 3 marks a favorite.
+- In every frontend style, left and right are ignored while up or down is
+  held, so an analog stick that leans sideways while scrolling no longer
+  jumps the list.
+- The menu's ARTWORK row is now BACKDROP, which is what it switches (the
+  aae.ini key is still "artwork"). A game with a bezel and overlay but no
+  backdrop no longer looks as if it has no artwork at all.
+- FRONTEND FILTER (NONE, VECTOR ONLY, VECTOR + B/W RASTER) and HIDE CLONES,
+  after FRONTEND STYLE on the QUICK tab in the frontend and on the VIDEO tab.
+  The list changes at once. aae.ini [main] gui_filter and gui_hide_clones;
+  gui_vector_only is still honored when gui_filter is absent.
+
+- RESET THIS TAB at the end of the VECTOR / MONITOR tab, and RESET THIS PAGE
+  on the mono and color monitor pages: two presses put that group of picture
+  settings back to the built-in defaults.
+- Previews are also looked for in frontend/videos and frontend/snaps beside
+  aae.exe, after the aae.ini folders.
+
+POKEY
+- Back to the core from before the 11/22-23 speedups, after control lag on
+  SteamOS. The faster core is kept beside it, not compiled.
+
+Linux
+- One copy of AAE at a time: a second copy read the same pads and wrote
+  over the log.
+- Wayland: the desktop no longer shows through see-through artwork in the
+  OpenGL renderer.
+- Steam's virtual copy of a pad gets no slot while the physical pad is
+  connected (it was playing Player 2: double moves and lag).
+- Pad ids stay the same between runs.
+- Pad timing lines in the log; the IPT_VBLANK warning is logged once.
+
+11/24/26
+Input devices
+- Player Joystick rows on AUTO name the stick they use and whether it is
+  connected: AUTO (JOY 1: G-PAC Controller *).
+- Player Mouse and Keyboard rows: SYSTEM now reads AUTO (ALL MICE) and AUTO
+  (ALL KEYBOARDS). Same setting.
+- Keyboards and mice show their product names (Gaming MECH KB) instead of
+  "HID Keyboard Device". usb.ids beside aae.exe is the fallback for a device
+  with no name. Names are ASCII-only for the vector font.
+
+Frontend
+- A game's own snapshot now beats its parent's clip. The order is own clip,
+  own snapshot, parent's clip, parent's snapshot (vbrakout showed Tempest's
+  clip, and about 40 clones' own snaps were hidden).
+
+Logging
+- The log is now aae_log.txt (was systemlog.txt), on Windows and Linux.
+- The Windows version is logged once, with version and build; unknown
+  versions are reported too.
+- Dropped the startup joystick count that always read 0.
+
+Stick shaping (11/24/26)
+- New stick_shape module (shared master in C:\Source2026\shared\stick_shape):
+  normalize, dead zone (round on gamepads, per axis on arcade sticks),
+  saturation, digital threshold with hysteresis, trigger buttons.
+- Windows and Linux backends hand raw floats to one shaping pass
+  (joy_shape_pass) that fills pos, d1/d2 and the shaped value. The D-pad is
+  an overlay after it. Every axis and trigger can be bound.
+- Analog controls follow the stick: Position (paddles, AUTO on a pad) or
+  Speed. Per game STICK MODE / STICK AXIS live in a trailing cfg block.
+- aae.ini [input]: eight stick keys. Menu: STICK SETTINGS and STICK TEST.
+
+
+Per-device joystick settings (11/25/26)
+- INPUT > DEVICES lists every connected joystick with its class (GAMEPAD,
+  ARCADE or ANALOG STICK). Each device page has CLASS (AUTO or a manual
+  choice) and DEAD ZONE; ADVANCED (aae.ini input_advanced) adds SETTINGS
+  (CLASS DEFAULTS / CUSTOM), SATURATION, THRESHOLD, THIS GAME and RESET THIS
+  DEVICE. Devices with no stable id (XInput, WinMM, Linux event-node-only)
+  show CLASS SETTINGS ONLY.
+- THIS GAME page: per-game dead zone, saturation and threshold for the
+  device class, each row DEVICE or a value.
+- STICK SETTINGS gained an ANALOG group (stick_*_analog) for analog sticks
+  such as the Ultimarc UltraStik; its defaults equal the arcade ones.
+- Class order: user choice, built-in VID:PID table (A-PAC d209:0306 = arcade,
+  UltraStik Player 1 d209:0501 = analog), gamepad database, else arcade.
+- Settings live in input_devices.ini beside aae.ini (new layered_settings
+  module, shared master in C:\Source2026\shared\layered_settings), created
+  only when something is changed. Later builds add keys; this build keeps
+  them. One "Input device" log line per joystick.
+- Resolution runs on the main thread when a setting or device changes, never
+  in the poll. With no input_devices.ini the shaped values are bit-identical
+  to the stick shaping pass above (regression test).
+- Not done yet (later steps): calibration, invert/swap, mouse pages, curves.
+
+
+Device calibration and stick feel (11/25/26)
+- Device page: CALIBRATE. Let go of the stick for 1.5 s, move it to every
+  stop, press a button. Learns center and range per axis and the triggers'
+  range, then offers a dead zone just above the measured rest jitter
+  (peak deviation x 1.5, rounded up, 1..30%). With ADVANCED: INVERT X / Y,
+  SWAP X-Y (and the second stick's rows), RESET CALIBRATION.
+- Device page, ADVANCED, used with SETTINGS = CUSTOM: DEAD ZONE SHAPE
+  (CIRCLE / CROSS), CURVE (LINEAR, RELAXED 1.5, AGGRESSIVE 0.7 or 0.5..3.0),
+  ANTI DEAD ZONE (0..50%), SMOOTHING (LAG) (OFF, 5, 10, 20, 40 ms).
+  Smoothing adds lag and is off by default. Order per axis: calibration,
+  invert, swap, digital threshold, dead zone and saturation, curve,
+  anti-dead-zone, smoothing. Digital flags and trigger buttons are never
+  curved or smoothed.
+- THIS GAME page: CURVE per game per device class.
+- INPUT > DEVICES (ADVANCED): each mouse (spinners and trackballs are mouse
+  devices) has a page with SENSITIVITY 10..400%, used only when that mouse is
+  assigned to a player on PLAYER DEVICES.
+- ANALOG CONTROLS: CENTER SPEED (DEFAULT or 1..32 counts per frame) for
+  self-centering analog sticks (IPF_CENTER on IPT_AD_STICK_X/Y, Aztarac), kept
+  in the game's cfg (cfg block AAEX version 2; version 1 loads as DEFAULT).
+  A build older than this one that saves that cfg drops the setting, as with
+  STICK MODE / STICK AXIS.
+- input_devices.ini keys: [device <id>] cal.<stick>.<axis>=min,center,max,
+  trigcal.<n>=min,max, invert.<stick>.<axis>=1, swap_xy.<stick>=1 (these
+  apply whatever settings says); with settings=custom shape=circle|cross,
+  curve=0.5..3.0, anti_deadzone=0..50, smoothing_ms=0|5|10|20|40.
+  [game <driver> <class>] curve. [mouse <path>] name, sensitivity.
+- Calibration and per-device settings need a stable device id (not
+  Xbox/XInput). With nothing changed, nothing changes in play
+  (test_phase1_regression stays green).
+- Small fixes: an analog control no longer jumps for a frame when its stick
+  source changes; STICK AXIS capture picks the axis that moved most; a newly
+  plugged device uses its saved settings from its first frame.
+- Cost of the shaping pass per poll, 8 devices: 1.69 us before this work;
+  1.80 us with default settings; 1.19 us for a realistic worst case (two
+  sticks per device, calibration + curve + anti-dead-zone + smoothing); 5.65
+  us for a synthetic case with all 216 possible axes using every feature.
+- Not built: spinner counts-per-turn / 1:1 mode, pedal ports.
+- 4-way gate for analog sticks: in 4-way games (IPF_4WAY ports, e.g. Jr.
+  Pac-Man) a gamepad thumbstick or analog arcade stick now reports a single
+  direction, the axis with the larger deflection, sticky inside the
+  near-diagonal band (smaller/larger >= 0.70 keeps the previous direction),
+  like a 4-way stick with a restrictor plate. Previously each axis became a
+  digital direction on its own and the most-recent-wins rule picked the
+  accidental one. stickshape::UpdateGate4 (shared master updated), the pass
+  writes JOYSTICK_STICK_INFO::gate4 for signed 2-axis has_raw sticks, and
+  osd_joy_pressed_4way (os_input.cpp) is used by port bits with IPF_4WAY
+  through port_joy_pressed (inptport.cpp). d1/d2/pos/shaped are unchanged,
+  and the D-pad, keys, hats, arcade-class devices (A-PAC) and 8-way games
+  keep today's behavior. Switch: aae.ini [input] stick_4way_gate (default
+  1), shown as 4-WAY GATE on INPUT > DEVICES when ADVANCED is on.
+- SPINNER 1:1 (Tempest family: tempest, tempest1-3, temptube, tempmg, aliensv,
+  vbrakout, vortex): one turn of the user's spinner equals one turn of the
+  original knob, 72 counts per turn (MAME spinner turn-count charts;
+  cross-checked with the Tempest disassembly: the game adds each encoder
+  count to the cursor unscaled, 16 counts per well segment, 256 per lap).
+  dial_turns.h holds the original figures (only listed games get the row).
+  Mouse page: COUNTS PER TURN learns the spinner (turn one full turn, press
+  a button of that mouse; stored as [mouse <path>] counts_per_turn, 16..100000,
+  cleared by RESET). ANALOG CONTROLS: "<port> Spinner 1:1" per dial (ADVANCED
+  on), read-only with NO GAME FIGURE / ASSIGN A MOUSE / LEARN SPINNER when it
+  cannot work. update_analog_port: with it on, the mouse contribution of that
+  dial is dial_1to1_step(counts, original, learned x device sensitivity / 100,
+  driver-default Sensitivity, remainder) stored counts, so at the default
+  Sensitivity one turn gives exactly the original's counts and the control's
+  Sensitivity trims it; off (default) the old path runs untouched. Cfg block
+  AAEX version 3 (264-byte entries, dial_1to1 at the end; versions 1 and 2
+  still load). An older build that saves the game's cfg drops the setting.
+- ADVANCED moved to the INPUT tab (after STICK TEST). With it off, every expert
+  joystick setting is hidden: STICK SETTINGS (INPUT tab), mice and 4-WAY GATE
+  (DEVICES), the expert device-page rows, Center Speed and Spinner 1:1
+  (ANALOG CONTROLS), and SATURATION / THRESHOLD / CURVE on THIS GAME. Hidden
+  means hidden, not disabled: stored values keep applying. The row was removed
+  from DEVICES; the INPUT tab list is rebuilt when the switch changes
+  (CheckStickTestDevices). Saved to aae.ini [input] input_advanced through the
+  Devices save group when the tab is left.
+- THIS GAME (per-game dead zone per device class) is now on every device page
+  while a game is running, whatever ADVANCED says, including class-only
+  devices (Xbox / XInput, WinMM, legacy Linux ids), whose page now shows CLASS,
+  SETTINGS: SHARED BY CLASS, THIS GAME and (ADVANCED on) CLASS SETTINGS in place
+  of the single CLASS SETTINGS ONLY row. THIS GAME always has DEAD ZONE and
+  RESET THIS GAME.
+- Menu: every row that opens another page draws ">>" right-aligned at TAG_R
+  (color COL_PAGE, green, same selected or not) and its footer hint is BTN1
+  OPENS. Link rows (isLink, not isAction) lose the ">" at VALUE_X and their
+  label is cut short of the marker; the device and mouse rows on DEVICES are
+  plain items with the new MenuItem::opensPage and show value + ">>". Action
+  rows, grayed links and the placeholder notes (NO INPUT PORTS, NO DIPSWITCHES
+  FOUND, NO ANALOG CONTROLS, now isAction) have no marker.
+- Device page: the per-game DEAD ZONE (scope THIS GAME, SAME (n%) until set) is
+  now the first row after CLASS, above the all-games DEAD ZONE (scope ALL
+  GAMES; on a stable device it always edits the base value, never the game
+  layer). One implementation, MakeGameDeadZoneItem, shared with the THIS GAME
+  page. The class-only SETTINGS: SHARED BY CLASS row and the non-advanced THIS
+  GAME link are gone; with ADVANCED on and a game running, MORE FOR THIS GAME
+  opens the THIS GAME page (DEAD ZONE, SATURATION, THRESHOLD, CURVE, RESET THIS
+  GAME, all unconditional). The page gains a -- LIVE TEST -- heading above the
+  live rows, and opens with the cursor on the per-game DEAD ZONE (class-only
+  without a game: the all-games DEAD ZONE).
+
+- Menu: the STICK TEST page is now CONTROLLER TEST (INPUT tab link and page
+  title; internal names unchanged). Each device's live rows (the page and the
+  -- LIVE TEST -- section of a device page, AddStickTestRows) gain BUTTONS, the
+  held buttons in index order, and D-PAD (UP / DOWN / LEFT / RIGHT or a
+  diagonal, empty when centered). Gamepad-class devices use the canonical
+  XInput order of joystick.h with short names A B X Y LB RB BACK START LS RS,
+  and button indices 14/15 (the analog triggers past their threshold) as LT / RT;
+  the D-pad indices 10-13 are left to the D-PAD row. Other devices show 1-based
+  button numbers, and a D-PAD row only when they have a digital hat (read with
+  joy_info_dir_pressed). Display only: no input reading or binding changed.
+
+- Linux input: a gamepad could be given the arcade stick settings in the front end until a game started (the device description was only filled in on the first poll, after the first settings resolve); fixed: the description is set when the pad is attached, and the settings resolve also repeats when a connected device's gamepad flag or VID:PID changes. The attach log now also lists each stick and trigger axis with the kernel's range, fuzz, flat and resolution, and the bus (usb, bluetooth), and the periodic evdev timing line gives the longest gap between reports in use. Log text only: no axis value or filter changed.
+
+- Menu: CALIBRATE (device page) and COUNTS PER TURN (mouse page) now each run on their own screen (new MenuIDs Calibrate 684 and SpinnerLearn 685; titles CALIBRATE  JOY n  <name> and LEARN  MOUSE n  <name>) instead of prompt rows above the normal page. One instruction row at a time, replaced in place: LET GO OF THE STICK with the seconds left, then MOVE STICK TO ALL EDGES (MOVE EVERY CONTROL FULLY for a device with no 2-axis stick), or TURN SPINNER ONE FULL TURN; a blank row; then the live raw rows of the axes and triggers being learned (R+87%, triggers 87%) or the COUNTS. The page rides on m_isPolling / m_pollingIsJoy as the capture did, so up/down/left/right and tab changes do nothing; the footer hint names the buttons (A = DONE / B = CANCEL on a gamepad, BUTTON 1 = DONE / ESC = CANCEL on any other device, BUTTON = DONE / ESC = CANCEL for the spinner). Only button 0 of the device (or the menu select key) finishes and only button 1 (or ESC and the other cancel keys, the menu pad's B, the 90 s timeout) cancels, each after the button was seen up since the screen opened; every other button, the D-pad included, is ignored. A finish before the stick has moved is refused (new pure cal_capture_moved in cal_capture.h: some axis swept 0.25 or more from its rest mean, or a trigger traveled 0.25) and the instruction reads MOVE THE STICK FIRST for 1.5 s; the spinner refuses under 16 counts the same way (TURN THE SPINNER FIRST). Done or canceled, the screen returns to the device (mouse) page, or to DEVICE CONFIG when the device is gone; the CALIBRATED n AXES / NOT MOVED: KEPT OLD row, the SET DEAD ZONE offer and LEARNED n are carried across that transition (copied out before TransitionTo's StopModes clears them, put back with the keep-status flag, one more rebuild). What a calibration or learn stores is unchanged. New MenuItem::wideIfNoValue lets the instruction row use the full label width while its value is empty. test_cal_capture.cpp covers cal_capture_moved.
+
+- Linux input: AAE now turns off the kernel's own smoothing (the `fuzz` filter on each absolute axis, which the Linux input core applies before any program sees an event) on gamepad sticks and triggers, and on analog sticks in the device class table, so the stick follows your hand more closely; an Xbox pad reports fuzz=255 over Bluetooth and fuzz=16 over USB, which is why Bluetooth felt rough. At attach AAE reads each axis with EVIOCGABS, and where fuzz is not 0 sets it to 0 with EVIOCSABS (every other field as read) and remembers the original; it puts the original back (before the fd is closed) when the pad is unplugged, when a Steam virtual copy is dropped, and at joystick shutdown. Arcade encoders, keyboards, mice and hats are never touched. New EvdevDevice::SetAbsInfo and Writable. aae.ini [input] linux_axis_fuzz = clear (default) or keep; new joystick_set_axis_fuzz_clear (no-op on Windows and headless): install_joystick runs before the ini is read, so pads attached then are cleared under the default and put back if the setting is keep. The log gets one line per pad after the unchanged axes line: `evdev: gamepad 0 fuzz cleared: LX 255->0 ...`, or `fuzz left as is (linux_axis_fuzz=keep | device not writable | kernel refused: <error>)`, and `fuzz restored:` on the way out.
+
+- Menu: input menu redesign (menu.cpp only for the screens; input_resolve and config for the new keys). The INPUT tab is now CONTROLS, DEVICES, PLAYERS, ADVANCED, CONTROLLER HELP.
+  CONTROLS (MenuID::Controls 640): FOR = MENU AND SYSTEM / ALL GAMES / the running game, SHOW = PAD BUTTONS / KEYBOARD, shared binding-row code (MakeGlobalBindingRow, MakeLocalBindingRow, GlobalRowListed, LocalRowListed), RESET THESE CONTROLS (two-press, restores each listed binding). Replaces BUTTONS and KEYS for ALL GAMES and THIS GAME; all four old save groups ran save_input_port_settings(), now the single Controls group. Each analog control of the game is a row opening MenuID::AnalogControl 641 (BuildAnalogControlMenu, the old per-control code of BuildAnalogMenu): SENSITIVITY, REVERSE, the two direction bindings, KEY SPEED, STICK MODE (paddles); ADVANCED adds STICK AXIS, CENTER SPEED, SPINNER 1:1. ANALOG CONTROLS page and BuildAnalogMenu removed; STICK AXIS is now ADVANCED-only in the menu (a stored binding keeps applying).
+  DEVICES (title and tab row renamed from DEVICE CONFIG): one row per joystick and per mouse with the players using it, each opening one screen. Joystick screen (MenuID::DevicePage): FOR (ALL GAMES / the game; rebuilt by CheckStickTestDevices), DEAD ZONE, CALIBRATE, live readout, and with ADVANCED an ADVANCED section (TYPE, SATURATION, DIGITAL THRESHOLD, HYSTERESIS, TRIGGER THRESHOLD, DEAD ZONE SHAPE, CURVE, ANTI DEAD ZONE, SMOOTHING (LAG), invert / swap, RESET CALIBRATION, reset). With FOR on a game only dead zone, saturation, digital threshold and curve are per game (MakeGameFieldItem, MakeGameCurveItem; a value equal to all games clears the key); other rows read ALL GAMES ONLY, and class-only devices read NOT FOR THIS DEVICE and edit the type's values. Mouse screen (MenuID::MousePage): SPEED, COUNTS PER TURN, live MOVEMENT / BUTTONS (read once per frame in CheckStickTestDevices), reset. With ADVANCED, DEFAULTS: GAMEPADS / ARCADE STICKS / ANALOG STICKS (MenuID::TypeDefaults 686) and 4-WAY GATE.
+  PLAYERS (MenuID::InputDevices 650, renamed from PLAYER DEVICES): P1 CONTROLLER, P1 SPINNER/MOUSE, P1 KEYBOARD per player, then CABINET CONTROLS.
+  Removed: BUTTONS / KEYS (ALL GAMES, THIS GAME), ANALOG CONTROLS, STICK SETTINGS (its values moved to the DEFAULTS screens; MenuID::StickSettings stays as their save group), CONTROLLER TEST (MenuID::StickTest), the per-game stick page (MenuID::ThisGameSticks, MORE FOR THIS GAME, SETTINGS: CLASS DEFAULTS / CUSTOM). Renames: THRESHOLD -> DIGITAL THRESHOLD, CLASS -> TYPE, a mouse's SENSITIVITY -> SPEED.
+  New aae.ini [input] keys stick_hysteresis_pad, stick_hysteresis_arcade, stick_hysteresis_analog, trigger_threshold_pad (default: the older stick_hysteresis / trigger_threshold value; the old keys are still written, equal to the gamepad values). New input_devices.ini device keys hysteresis and trigger_threshold (input_resolve.cpp, with tests in test_input_resolve.cpp). Docs: AAE Configuration Options.txt (root and the input part of x64/Release), x64/Release/New This Release.txt.
+
+11/25/26 Cinematronics inputs, as current MAME: Speed Freak 1st gear is P2 up and 4th gear P2 down (they were the other way round); the Boxing Bugs dial gets IPF_REVERSE (it turned the wrong way); Space Wars switch bit 0x40 is the momentary Reset Playfield button (key R), not an Unknown DIP that could hold reset down. Sundance: P2 fire defaults to V instead of A, which is also P2 Pad 4, so pressing fire selected square 4. Tail Gunner: the stick is a native 12-bit port (0xfff, center 0x800, range 0x200-0xE00, key step 80), and the input core no longer scales a stick on a port wider than 8 bits to about 0.4% of its range (analog_stick_to_stored; test_analog_map). A saved tailg.cfg no longer matches and is ignored once.
+
+11/25/26 New YM2151 core (sndhrdwr/ym2151, ym2151_core), ported from MAME 0.77 and checked sample-exact against the original, with AAE glue: native-rate stereo stream, catch-up and periodic timers. New aae_vgmplay tool (CMake) plays YM2151 VGM files through the mixer. No driver uses the chip yet.
+
+11/25/26 6800 core: HD6301/HD63701 mode (CPU_HD63701, for the Namco System 1 MCU; XGDX, SLP, AIM/OIM/EIM/TIM, opcode TRAP, datasheet cycle table, RAM control register), and cpu_yield(). 6803 mode now charges the MC6803 cycle counts instead of the 6800 ones, which had made the Moon Patrol sound CPU run too few instructions per second.
+
+11/26/26 Input menu, hands-on fixes. (1) Rows a joystick screen cannot use are the menu's disabled rows (MakeLockedItem: isDisabled, disabledReason, new MenuItem::disabledHint shown by FooterHint): ALL GAMES ONLY with hint SWITCH FOR TO ALL GAMES TO CHANGE THIS when FOR is on a game, NOT AVAILABLE with hint NOT AVAILABLE FOR THIS DEVICE when the device has no identity; SPINNER 1:1 on the analog control screen uses isDisabledFn / disabledReasonFn instead of readOnly. The joystick screen always opens with FOR on ALL GAMES. (2) XInput pads: Joystick.cpp reads the vendor and product id of a slot when it connects with the unlisted XInputGetCapabilitiesEx (ordinal 108 of xinput1_4.dll, resolved with GetModuleHandle + GetProcAddress, every failure leaves 0; log: XInput controller n connected vid:pid=vvvv:pppp or vid:pid=unknown) and copies them to joy[].vendor_id / product_id. joystick_get_display_name gives such a pad its controller-database name (lookup like a DirectInput USB device: bus 3, version 0; the built-in Windows database has no Microsoft pads) else XBOX CONTROLLER, with (slot) added only when two connected pads share the name; unknown ids keep XINPUT PAD n. New joystick_get_settings_id(i) (joystick.h; Windows, evdev = joystick_get_id, headless stub): XINPUT:vvvv:pppp for a known XInput model, else joystick_get_id. joystick_get_id still returns XINPUT:n (player assignment). input_settings.cpp and the menu's joystick screen / CALIBRATE use the settings id; input_settings_id_is_stable accepts XINPUT:vvvv:pppp (input_id_is_xinput_model, input_resolve.cpp, tested in test_input_resolve.cpp), not XINPUT:n. Docs: AAE Configuration Options.txt (root and x64/Release), x64/Release/New This Release.txt.
+
+11/27/26 Red Baron: a centered stick flies straight. The game self-calibrates its stick (RBGRND.MAC NMI: POTMIN $DB/$DC starts at $FF and steps down one count per sample, PTRNGE $DF/$E0 steps up one count past the top, both shrink every 100 value changes; POT.X treats POTMIN + PTRNGE/2 as straight with 2 counts of hysteresis), so a gamepad pushed further one way than the other left a centered stick rolling the plane. New aae.ini [main] redbaron_pot_cal (default 1, also per game ini): run_redbaron (bzone.cpp, new; Red Baron entries only) holds POTMIN = $40 and PTRNGE = $80 on both axes every frame, a full-travel pot over the port's 64..192 with its middle at $80, the port's rest value. Skipped while the self-test switch is on (its RAM test owns those cells), and only when init_redbaron finds POTSCL at $6DC5 and the NMI pot reader at $72DB (both ROM sets, same chips). Docs: AAE Configuration Options.txt (root and x64/Release), x64/Release/New This Release.txt.
+
+11/27/26 cpu_i8039: three fixes against the Intel MCS-48 manual, found by a 1,228-check test of the core in the Tac/Scan project. (1) fetch(): the PC incrementer is 11 bits (0x7FF -> 0x000, 0xFFF -> 0x800); A11 changes only by JMP/CALL or RET/RETR. (2) exec(): interrupt-entry cycles are charged to the exec() budget and the timer, not only to clocktickstotal. (3) step_timer(), MAME-compat mode: the event counter counts T1 high-to-low edges (was low-to-high); the set_mame_compat comment in cpu_i8039.h says so.
+
+11/28/26 Visual Studio project tidy (Solution Explorer view only; no source file added or removed, so the CMake count guards stay at 125 core / 64 exe). aae_core.vcxproj.filters: new filters core (driver_registry, game_list, machine_state, memory, process_result, machine_clock.h, timing_probe.h) and input (joy_codes, analog_cfg_block, input_resolve, input_settings, cab_shift, os_input, inptport, analog_map.h, dial_turns.h, cal_capture.h, mouse_scale.h), a parent system filter so system\input and system\util nest, and vidhrdwr\fuzz_state.cpp/.h filed under vidhrdwr; every item now has a filter. aae.vcxproj.filters: aae.ico, appicon.ico, app.manifest and packages.config under Resource Files. Headers that were included but listed in no project are now ClInclude entries: sys_input.h, sys_dialog.h, sys_str.h (aae); cab_shift.h, joy_codes.h, machine_clock.h, timing_probe.h (aae_core). fpsclass.cpp/.h stay out: nothing uses FpsClass.
+
+11/28/26 Docs: the three player docs brought up to date with the code. AAE Command Line Options.txt: added -monitorid, -renderer and -wavwrite, said which window/input options are Windows-only (Linux reads only -fullscreen / -windowed), dropped the claims that options are case-insensitive and accept a / prefix. AAE Configuration Options.txt: added the renderer, HDR, beam/glow, [monitormono] / [monitorcolor] and per-player device keys, corrected defaults (samplerate 48000, screenw/screenh 0 = auto, priority 0-4, vectortrail 0-3, ...), removed [window] width/height (no longer read), menu paths use the current tab names. AAE Xbox Controller Guide.txt renamed to AAE Controller Guide.txt and rewritten for every controller kind (XInput, DirectInput, Linux evdev / Steam virtual pads, arcade encoders with Start 1 as shift, spinners and trackballs): tabbed menu, INPUT tab CONTROLS / DEVICES / PLAYERS, CALIBRATE, the 5 s rebind timeout, bindable triggers and D-pad, game-list B = next list / X = favorite. README.md, the Flatpak manifest and build-appimage.sh use the new name; the x64/Release copies of both options files now equal the root copies. Controller help screen (controller_help.cpp): the game-list row read B = MENU; it is now A = PLAY, B = NEXT LIST / X = FAVORITE, Y = THIS SCREEN on two lines, and LS CLICK + BACK reads BACK / EXIT (it backs out one level, exiting only from the game list).
+
+11/28/26 Volumes on one scale: channel volumes (chips, DAC, SN76477, samples) are linear 0-255; the master, SAMPLE and CHIP sliders use a squared taper. Namco and DAC now apply their interface volume, and chip values are set from MAME 0.90. AAE_DRIVER_SAMPLES takes a per-driver sample volume (MAME 0.61 values); AAE_DRIVER_SOUND_TRIM is removed. Namco interface initializers fixed (Galaga, Dig Dug, Bosconian, Xevious), so Bosconian's voice volume now takes effect.
+
+11/28/26 Sega G-80: the speech board (Space Fury, Zektor, Star Trek; sndhrdwr/segaspeech + sp0250, an 8035 and an SP0250 with the board's output filter) and the Universal Sound Board (Tac/Scan, Star Trek; sndhrdwr/segausb) are now emulated in place of samples, behind a look-ahead limiter (g80_level.h). The speech board is 25% above MAME's level. Tac/Scan and Star Trek no longer use sample sets. Space Fury, Zektor and Star Trek romsets must include the speech ROMs.
+
+11/28/26 Xevious: drawn in the hardware's native frame with ORIENTATION_ROTATE_90 (3:4 portrait). One NMI timer for the custom I/O, as MAME 0.61 (each command had left another one running), and the CPUs run at 18432000/6. The wall of Bacura at game start is gone.
+
+11/28/26 Volume balance pass on the new 0-255 scale. Driver levels, old -> new: Battlezone family and Red Baron samples 255 -> 128, POKEY 255 / 240 -> 128; Lunar Lander samples 255 -> 128; Cosmic Chasm DAC 255 -> 128, AY-8910 51 -> 100; Quantum POKEY 128 -> 100; Gyruss AY chips 3-5 204 -> 102 (all five now 102); Namco WSG: Galaga 255, Bosconian 175, Dig Dug 255, Xevious 150 -> 100, Gaplus 255, Jr. Pac-Man 255, Mappy 175, Pac-Man 175, Rally-X 175, Super Pac-Man 170 -> 145. Sega G-80: Space Fury and Eliminator samples 255 -> 65, Zektor samples 80 -> 65, speech board 1.25 -> 1.50; sega_boards_start takes a per-game Universal Sound Board level, Star Trek runs it at 0.5 (6 dB down, it was too loud against the speech). Shipped aae.ini: samplevol 230 -> 255.
+11/28/26 Dig Dug: the three Z80s and the WSG run from the board's 18.432 MHz crystal (3.072 MHz, 96 kHz) instead of 3.125 MHz.
+11/28/26 Sega G-80: comments in segag80.cpp saying where the sound boards' 8035s run (inside segaspeech.cpp / segausb.cpp, not in the drivers' CPU tables).
+
+11/29/26 Major Havoc: mhavocpe is now The Promised End 1.04 (English ADPCM) and mhavocpete is new, the 1.04 Tournament edition. The previous 1.01 set is renamed mhavocpe101, following hbmame's naming for superseded releases.
+
+11/29/26 CMake (Windows): system/input/pad_db.cpp was missing from the source list and the expected count was stale, so Windows did not configure. The vendored glslc is now found in tools/ (the hint pointed at aae/tools, so a build without the Vulkan SDK built no shaders and renderer=vulkan could not work).
+
+11/29/26 Sega G-80 homebrew by Jeff Mathews (github.com/smdjeff/sega-vector): Galkon (galkon) and Attack Vektor (atvector), clones of startrek on the Star Trek hardware with no security chip. Both need startrek.zip for the speech ROMs, sine table and address PROM. They count coins on port F8 bit 6, so they have their own input ports. The frontend history reader has built-in entries for both, so the menu does not show the Star Trek text.
+
+11/29/26 Sega G-80 timing: the 13 vector drivers ran the Z80 at 3 MHz with no wait states. It now runs at 15.46848 MHz / 4 (3.86712 MHz) with 2 wait states on every memory cycle (opcode fetch, operand, read, write; not I/O), as MAME and the MiSTer core. New cpu_z80 set_wait_states and cpu_control cpu_set_wait_states (default none, so other Z80 drivers are unchanged). Not-taken JR/JP/CALL and HALT count the bytes they fetch for the waits.
+
+11/29/26 CPU clocks set to the board crystals, from a comparison with MAME 0.286. Mappy, Pac & Pal sets (pacnchmp, pacnpal2), Dig Dug II, Motos, Tower of Druaga: both 6809s 18.432 MHz / 12 (were 1.1 or 1.6 MHz). Yie Ar Kung-Fu: 6809 18.432 MHz / 12 (was 1.152). Mario Bros: Z80 8 MHz / 2 (was 3.072), sound MCU 11 MHz / 15. Gyruss sprite 6809: 18.432 MHz / 12 (was 2.0). Top Gunner sound 6809: 12.9792 MHz / 16 (was 1.0), and its CVSD speech/sound clock 50700 Hz (was 62500, so samples now play about 19% slower and lower). Quantum rev 2 and Food Fight 68000: 12.096 MHz / 2. Omega Race family: 3 MHz and 1.5 MHz (were 3.02 and 1.512). 8080 Invaders-board games: 19.968 MHz / 10. Not yet play-tested.
+
+11/29/26 Circus, Robot Bowl, Crash, Rip Cord: 60 fps (was 57; MAME 0.286 has 59.997). Not yet play-tested.
+
+11/29/26 Battlezone board on DISPLAY SYNC (bzone.cpp, machine_clock.h comment). The NMI handler restarts the vector generator itself: Battlezone and Bradley every 6 NMIs (VTIMER, 41.02 Hz), Red Baron every 4 ($02/$92 in the NMI at $72C8, 61.52 Hz), which is MAME 0.286's CLOCK_3KHZ / 12 / 6 and / 12 / 4. Red Baron's entries are now 60 fps (were 40). init_bzone and init_redbaron call mclock::declare_246hz_board() and arm the NMI at mclock::irq_hz(); the engine ramp and the profile log line use the running rate, and the NMI writes the timing probe's 'I' event. Headless, lock60: Battlezone 6 NMIs and 1 VGGO every frame, Red Baron 4 NMIs every frame and about 0.9 VGGOs (the game skips some redraws; the picture holds). Board mode keeps the presented rate (40 / 60) because mixer_init takes fps before the driver's init runs, so a driver cannot change fps there.
+
+11/29/26 Mixer: a stream that is asked for more samples than its one-frame buffer holds now repeats its last sample instead of wrapping to sample 0 of the same frame. That happened on the N+1 frames when rate % fps != 0 (44100/40, 48000/57, 48000/41) and when a declared native rate ran ahead of what was pushed: one stale sample, a tick 20-40 times a second (the TMS5220 crackle when Star Wars was tried at 41 fps). StreamQueue::fresh marks a buffer dequeued for this mix pass; only then is the sample held and the position left alone. With no new frame the channel loops its buffer as before. New test aae/system/audio/tests/test_mixer_stream_hold (build_mixer_stream_hold.bat), seven rate/fps pairs; it fails on the old mixer.
+
+11/29/26 Star Wars / Empire Strikes Back: 40 fps (was 30). DOVG reloads VGTIMR with 5 after each VGGO, so the vector generator restarts at most every 6 IRQs (41.02 Hz, MAME's CLOCK_3KHZ / 12 / 6), later when the list has not halted, and it reads the yoke (RHCTRL) and moves the gunsight (GNSITE) on each one. The Death Star fuzz smoothing constants (0.55 attack, 0.22 release, tuned at 30 fps) are converted to the driver's frame rate. The TMS5220 stream is now exactly 8000 Hz (200 samples a frame; it was 7980). Play-tested.
+
+11/30/26 Frontend layout. video.ini and video_vecsim.ini [gui] full_bottom/full_top were 1083/6, which drew every frontend style 5% taller than the window and pushed it up, so the top 37 units were cut off (the DECK's top frame line could not be seen) and previews were stretched. Now 1024/0. CLASSIC and WHEEL positions were moved to where they had appeared (y * 1.0518 + 4.5), then tuned by eye: CLASSIC title 729, list center 393 with 37 between rows, footers 46 and 22, ships level with the highlight bar; WHEEL 12 lower than that mapping, its rail still 5% taller than wide (kRy), and the rail line now ends just past the first and last names so it clears the title. Text and previews are no longer stretched.
+
+11/30/26 American spelling in the GUI, log messages and docs: FAVORITE(S), CENTER SPEED, unrecognized, honored. Saved setting names (centre_speed in game cfgs) are unchanged.

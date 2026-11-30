@@ -4440,7 +4440,7 @@ void MenuManager::BuildAnalogControlMenu() {
                 // Dials with IPF_CENTER keep their instant reset and get no row.
                 if (adStick && (in->type & IPF_CENTER)) {
                     MenuItem centreItem;
-                    centreItem.label = "CENTRE SPEED";
+                    centreItem.label = "CENTER SPEED";
                     centreItem.footerHint = gameHint;
                     centreItem.getValueDisplay = [port]() -> std::string {
                         const AnalogControlCfg* c = analog_control_cfg(port);

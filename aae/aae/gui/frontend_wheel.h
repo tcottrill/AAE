@@ -25,7 +25,10 @@ void wheel_draw(int launchFrame, bool previewShowing);
 // The preview box, in the 1024x768 space: its centre and the largest size a
 // clip may take (the clip keeps its own shape inside this).
 constexpr float kWheelPreviewCx = 174.0f;
-constexpr float kWheelPreviewCy = 338.0f;
+constexpr float kWheelPreviewCy = 348.0f;
+
+// Offset of the shared title in this style from CLASSIC's (0 = same height).
+constexpr int kWheelTitleDrop = 0;
 constexpr float kWheelPreviewW  = 216.0f;
 constexpr float kWheelPreviewH  = 162.0f;
 

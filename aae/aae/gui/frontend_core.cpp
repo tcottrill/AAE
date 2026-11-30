@@ -495,7 +495,7 @@ namespace fe {
 		rebuild_makers();
 		if (filter_size(s_filter) == 0) s_filter = FILTER_ALL;
 		rebuild_order();
-		LOG_INFO("Frontend list: %s, %d games shown (%d drivers listed, %d favourites, %d recent)",
+		LOG_INFO("Frontend list: %s, %d games shown (%d drivers listed, %d favorites, %d recent)",
 			filter_name(), (int)s_order.size(), (int)s_list.size(),
 			(int)s_favs.size(), (int)s_recent.size());
 
@@ -616,7 +616,7 @@ namespace fe {
 	const char* filter_name()
 	{
 		switch (s_filter) {
-		case FILTER_FAVORITES: return "FAVOURITES";
+		case FILTER_FAVORITES: return "FAVORITES";
 		case FILTER_RECENT:    return "RECENTLY PLAYED";
 		case FILTER_MAKER:     return s_makerSel.c_str();
 		default:               return "ALL GAMES";
@@ -629,7 +629,7 @@ namespace fe {
 	{
 		switch (t) {
 		case FILTER_ALL:       return "ALL GAMES";
-		case FILTER_FAVORITES: return "FAVOURITES";
+		case FILTER_FAVORITES: return "FAVORITES";
 		case FILTER_RECENT:    return "RECENT";
 		default: break;
 		}

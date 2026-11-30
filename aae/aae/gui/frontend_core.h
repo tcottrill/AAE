@@ -83,11 +83,11 @@ namespace fe {
 
 	// ---- Filter ---------------------------------------------------------
 	Filter          filter();
-	const char*     filter_name();              // "ALL GAMES", "FAVOURITES", "RECENTLY PLAYED"
+	const char*     filter_name();              // "ALL GAMES", "FAVORITES", "RECENTLY PLAYED"
 	void            cycle_filter();             // skips filters that would be empty
 
 	// ---- Tabs (the DECK style) ------------------------------------------
-	// The same filters laid out as a row of tabs: ALL GAMES, FAVOURITES,
+	// The same filters laid out as a row of tabs: ALL GAMES, FAVORITES,
 	// RECENT, then one tab per maker that has at least three games listed.
 	// Maker names come from history.xml, so the maker tabs appear once that
 	// file has been read and are absent without it.

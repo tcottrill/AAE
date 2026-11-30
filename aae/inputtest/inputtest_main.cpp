@@ -259,7 +259,7 @@ int main(int argc, char** argv)
 		// to stdout, where Log:: and every trace line below already go, so that
 		// a redirected capture keeps them instead of dropping them on a console
 		// nobody is reading.
-		else printf("WARNING: ignoring unrecognised argument \"%s\"\n", argv[i]);
+		else printf("WARNING: ignoring unrecognized argument \"%s\"\n", argv[i]);
 	}
 	if (doLeds && doRumble)
 		printf("WARNING: --rumble ignored, --leds does not run the report loop\n");

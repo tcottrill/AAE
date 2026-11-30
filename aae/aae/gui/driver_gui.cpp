@@ -78,13 +78,18 @@ static constexpr int kScreenW = 1024;
 static constexpr int kScreenH = 768;
 static constexpr int kFBOHeight = 1024;
 
-// Vertical layout positions (Y-up coordinate system)
-static constexpr int kTitleY = 700;
-static constexpr int kSelectedY = 375;   // Center of selection highlight
-static constexpr int kLineSpacing = 35;    // Pixels between list rows
+// Vertical layout positions (Y-up coordinate system). These are the original
+// values (700, 375, 35, 30, 7) put through y * 1.0518 + 4.5: video.ini [gui]
+// used to stretch the frontend 5% taller, and when that was reset to the full
+// screen the CLASSIC and WHEEL layouts were moved to where they had appeared.
+// The title and the footer lines were then pulled in from the screen edges
+// (741 -> 729, 36 -> 46, 12 -> 22), and the list, bar and ships lowered 6.
+static constexpr int kTitleY = 729;
+static constexpr int kSelectedY = 393;   // Center of selection highlight
+static constexpr int kLineSpacing = 37;    // Pixels between list rows
 static constexpr int kVisibleRows = 8;     // Rows above + below selection
-static constexpr int kFooterY1 = 30;
-static constexpr int kFooterY2 = 7;
+static constexpr int kFooterY1 = 46;
+static constexpr int kFooterY2 = 22;
 
 // Text scales
 static constexpr float kTitleScale = 2.8f;
@@ -130,7 +135,7 @@ static constexpr int   kFlashB = 240;     // Flash color B (warm white)
 // Ship glyph animation
 static constexpr int   kGlyphBaseX = 30;    // Left glyph X when idle
 static constexpr int   kGlyphRightX = 992;   // Right glyph X when idle
-static constexpr int   kGlyphY = 382;
+static constexpr int   kGlyphY = 400;   // kSelectedY + 7: level with the highlight bar
 static constexpr float kGlyphScale = 3.0f;
 static constexpr int   kRotIdle = 90;    // Idle rotation offset
 static constexpr int   kRotMin = 60;
@@ -500,7 +505,8 @@ static rgb_t titleBaseColor()
 }
 
 // Draw the title with per-character color: base hue cycle + occasional flash sweep.
-static void drawTitle()
+// yOffset moves the whole title: the WHEEL style sits a little lower than CLASSIC.
+static void drawTitle(int yOffset = 0)
 {
 	static const char* kTitleText = "ANOTHER ARCADE EMULATOR (AAE)";
 	rgb_t baseColor = titleBaseColor();
@@ -562,7 +568,7 @@ static void drawTitle()
 			}
 		}
 
-		VF.Print(x, kTitleY, color, kTitleScale, "%c", kTitleText[i]);
+		VF.Print(x, kTitleY + yOffset, color, kTitleScale, "%c", kTitleText[i]);
 		x += charWidth;
 	}
 }
@@ -681,8 +687,8 @@ static void updateShotAnimation()
 		int w = s_shot.fadeAlpha;
 		rgb_t redTint = MAKE_RGBA(w, 0, 0, w);
 		rgb_t cyanTint = MAKE_RGBA(0, w, w, w);
-		VF.DrawGlyph(470, 360, kExplosionGlyph, redTint, (float)blastSize, explosionSpin);
-		VF.DrawGlyph(520, 400, kExplosionGlyph, cyanTint, (float)blastSize, -explosionSpin);
+		VF.DrawGlyph(470, 378, kExplosionGlyph, redTint, (float)blastSize, explosionSpin);
+		VF.DrawGlyph(520, 418, kExplosionGlyph, cyanTint, (float)blastSize, -explosionSpin);
 
 		if (s_shot.frame > kExplosionFrame + 6)
 		{
@@ -722,7 +728,7 @@ static void drawGameList()
 	if (!sel) { VF.End(); return; }
 
 	// Button 2 steps through the lists. When the list is not ALL GAMES, say
-	// which one it is and how many games it holds: FAVOURITES or RECENTLY
+	// which one it is and how many games it holds: FAVORITES or RECENTLY
 	// PLAYED with one game in it otherwise looks like a broken list.
 	if (fe::filter() != fe::FILTER_ALL)
 	{
@@ -885,7 +891,7 @@ static void processLogic()
 	if (s_in.prevLetter) fe::jump_letter(-1);
 	if (s_in.nextLetter) fe::jump_letter(1);
 
-	// Button 2 steps through ALL GAMES / FAVOURITES / RECENTLY PLAYED;
+	// Button 2 steps through ALL GAMES / FAVORITES / RECENTLY PLAYED;
 	// button 3 marks or unmarks the selected game as a favourite.
 	if (s_in.filter && !s_shot.active)
 	{
@@ -976,7 +982,7 @@ void run_gui()
 		if (!guideUp)
 		{
 			VF.Begin();
-			drawTitle();
+			drawTitle(kWheelTitleDrop);
 			wheel_draw(s_quickLaunch, s_previewShowing);
 			VF.End();
 		}

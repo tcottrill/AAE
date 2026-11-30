@@ -110,7 +110,7 @@ const Row kRows[] = {
 	{"START + BACK ....... PAUSE",       304, HELP_YELLOW},
 	{"-- IN THE GAME LIST --",           336, HELP_CYAN},
 	{"A = PLAY    B = NEXT LIST",        360, HELP_YELLOW},
-	{"X = FAVOURITE    Y = THIS SCREEN", 382, HELP_YELLOW},
+	{"X = FAVORITE    Y = THIS SCREEN", 382, HELP_YELLOW},
 };
 
 // ---------------------------------------------------------------------------

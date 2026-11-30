@@ -40,7 +40,7 @@ through, and it shares no code with M.A.M.E.
       Vector beam renderer - anti-aliased beam geometry with per-segment
       joins and caps, phosphor persistence and a multi-pass glow cascade.
       Raster path with prescaled render targets, tiled scanline overlay and
-      the mono and colour CRT monitor shaders, including shadow mask,
+      the mono and color CRT monitor shaders, including shadow mask,
       halation and pixel-exact output sizing.
       M.A.M.E. .lay artwork layout compositor - backdrop, screen, overlay
       gel and bezel layers, with display-time system rotation.

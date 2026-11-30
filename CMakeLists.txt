@@ -387,7 +387,7 @@ elseif(UNIX AND NOT APPLE)
     #   voice_mixer.cpp   - software voice mixing, no OS calls (ALSA gives one
     #                       PCM stream, not a voice mixer). Reused by Teensy.
     #   audio_3d_null.cpp - positional audio is Phase 3d; this stub logs the
-    #                       gap at startup instead of silently centre-panning.
+    #                       gap at startup instead of silently center-panning.
     #   pad_map.cpp       - pure gamepad-normalization logic (chord masks,
     #                       combo hold counters) shared with the Windows
     #                       Joystick.cpp; evdev_joystick.cpp's chord path.

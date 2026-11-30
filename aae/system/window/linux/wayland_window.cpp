@@ -509,7 +509,7 @@ bool WaylandWindow::PumpEvents()
 		s.fullscreenPending = false;
 		const bool actual = s.win->state().fullscreen;
 		if (actual != s.fullscreen) {
-			LOG_WARN("WaylandWindow: fullscreen %s was not honoured by the compositor",
+			LOG_WARN("WaylandWindow: fullscreen %s was not honored by the compositor",
 			         s.fullscreen ? "on" : "off");
 			s.publishFullscreen(actual);
 		}

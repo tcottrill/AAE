@@ -116,7 +116,7 @@
   -debug 0             Explicitly disable debug mode.
   -debug 1             Explicitly enable debug mode.
 
-                       Parsed early, before game initialisation begins.
+                       Parsed early, before game initialization begins.
 
 
 --------------------------------------------------------------------------------

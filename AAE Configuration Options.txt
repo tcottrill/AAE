@@ -116,13 +116,13 @@
                                             explosion on demand.
   starwars_yoke_cal     int       1         Star Wars / Empire Strikes Back:
                                             hold the game's yoke calibration
-                                            so a centred stick is the centre
+                                            so a centered stick is the center
                                             of the screen. 0 = the game's own
                                             self-calibration (drifts left
                                             until the stick is held against
                                             both stops).
   redbaron_pot_cal      int       1         Red Baron: hold the game's stick
-                                            calibration so a centred stick
+                                            calibration so a centered stick
                                             flies straight. 0 = the game's
                                             own self-calibration (rolls until
                                             the stick has been held against
@@ -169,7 +169,7 @@
                                             Any other value means off.  VIDEO
                                             tab > HDR (NEXT LAUNCH); applies
                                             at the next launch.  The menu
-                                            rows below are greyed unless the
+                                            rows below are grayed unless the
                                             display is actually in HDR (HDR
                                             STATUS shows ACTIVE).
   hdr_paper_white       float     150.0     Brightness of white in nits (80 to
@@ -285,7 +285,7 @@
                                             it as ACTIVE.
   speakers              int       0         Output layout request: 0 = follow
                                             the device, 2 = stereo, 6 = 5.1.
-                                            Honoured on Linux; on Windows only 2
+                                            Honored on Linux; on Windows only 2
                                             (stereo) and 6 (warns if the device
                                             is stereo) have an effect.
                                             Overridden by audio_output unless
@@ -388,7 +388,7 @@
   flip_gui_controls     int       0         Swap up/down with right/left controls for panels with no joystick.
   gui_style             string    classic   Which game-list screen the frontend
                                             shows:
-                                              classic   the original centred
+                                              classic   the original centered
                                                         list with the two ships
                                               wheel     names on a curved rail,
                                                         with a detail pane and
@@ -400,7 +400,7 @@
                                             Also FRONTEND STYLE in the menu
                                             (QUICK tab in the frontend, VIDEO
                                             tab anywhere); it changes at once.
-                                            Favourites, recently played and
+                                            Favorites, recently played and
                                             play counts are shared by all of
                                             them and kept in frontend.cfg.
 
@@ -582,7 +582,7 @@
 ================================================================================
 
   These keys control window creation and are loaded early by winmain.cpp
-  before the emulator core initialises.  [window] fullscreen takes priority
+  before the emulator core initializes.  [window] fullscreen takes priority
   over the legacy [main] windowed key when present.  The window size is set
   only by [main] screenw / screenh (see above); [window] width and height
   are no longer read.
@@ -683,7 +683,7 @@
   STICK SETTINGS (integer percent, 0..100; a missing key uses its default;
   also set from INPUT > DEVICES, with ADVANCED on: DEFAULTS: GAMEPADS /
   ARCADE STICKS / ANALOG STICKS).  Gamepads, arcade sticks/encoders and
-  analog sticks have separate sets.  Gamepads (and every pad AAE recognises as one) use a
+  analog sticks have separate sets.  Gamepads (and every pad AAE recognizes as one) use a
   round dead zone; arcade sticks and encoders (WinMM devices, flight sticks)
   use a dead zone per axis.  The digital threshold is measured on the
   physical travel of the stick, before the dead zone.
@@ -710,7 +710,7 @@
                                             DEFAULTS screens and 4-WAY GATE
                                             on INPUT > DEVICES, the ADVANCED
                                             section of each joystick screen,
-                                            and STICK AXIS, CENTRE SPEED and
+                                            and STICK AXIS, CENTER SPEED and
                                             SPINNER 1:1 on an analog control's
                                             screen.  The switch is ADVANCED on
                                             the INPUT tab.  Hidden settings
@@ -754,7 +754,7 @@
   STICK MODE / STICK AXIS are saved per game with the game's controls (the
   analog rows of its input list), not in aae.ini.  AUTO plays a paddle with a
   gamepad in Position mode: the stick sets where the paddle sits, linearly
-  over the paddle's whole range, and centred is the middle of that range
+  over the paddle's whole range, and centered is the middle of that range
   (Warlords 0x74), like a real pot.  Other analog controls follow the
   stick's speed.
   The joystick screen shows raw and shaped values live.  Steam Input's own
@@ -777,13 +777,13 @@
   INVERT / SWAP X-Y, RESET CALIBRATION and RESET THIS DEVICE.
   With FOR set to the running game, only DEAD ZONE, SATURATION, DIGITAL
   THRESHOLD and CURVE can differ for that game (for the device's type, in
-  that game only); every other row is greyed and reads ALL GAMES ONLY (switch
+  that game only); every other row is grayed and reads ALL GAMES ONLY (switch
   FOR to ALL GAMES to change it).  The screen always opens on ALL GAMES.
   Setting a value equal to the all-games value removes the game's own key.
   Devices with no stable identity (WinMM devices, Linux devices known only by
   an event node, and an Xbox / XInput pad whose model Windows does not report)
   have no settings of their own: their screen changes every device of that
-  type (the other rows are greyed and read NOT AVAILABLE).
+  type (the other rows are grayed and read NOT AVAILABLE).
   An Xbox / XInput pad whose model Windows reports (vendor and product id) is
   shown by name and its section in input_devices.ini is
   [device XINPUT:vvvv:pppp] (lower-case hex, e.g. XINPUT:045e:0b13): every pad
@@ -795,7 +795,7 @@
   settings, and RESET THESE DEFAULTS.
 
   CALIBRATE (joystick screen, FOR = ALL GAMES).  Let go of the stick for 1.5
-  seconds, move it to every stop, then press a button.  AAE learns the centre
+  seconds, move it to every stop, then press a button.  AAE learns the center
   and the range of each axis (and the range of the triggers), then offers a
   dead zone just above the rest jitter it measured.  Calibration needs a
   device with a stable identity (an Xbox / XInput pad has one when Windows
@@ -831,8 +831,8 @@
   CONTROLS with FOR set to the game, then the control's row (paddle, dial,
   trackball, analog stick).  It has SENSITIVITY, REVERSE, the control's two
   direction bindings (for the SHOW setting), KEY SPEED and, for a paddle,
-  STICK MODE.  With ADVANCED on it adds STICK AXIS, and CENTRE SPEED for
-  self-centring analog sticks (Aztarac): DEFAULT, or 1 to 32, and SPINNER 1:1
+  STICK MODE.  With ADVANCED on it adds STICK AXIS, and CENTER SPEED for
+  self-centering analog sticks (Aztarac): DEFAULT, or 1 to 32, and SPINNER 1:1
   for a dial (Tempest: 72 counts per turn on the original knob).  With a
   learned spinner assigned to the player, one turn of the spinner then equals
   one turn of the original knob; the control's Sensitivity trims it.  Off by
@@ -856,7 +856,7 @@
       hysteresis=       integer percent, 0..100 (absent = the type's value)
       trigger_threshold=  integer percent, 1..100: pull needed to press a
                         trigger as a button (absent = the type's value)
-      cal.<stick>.<axis>=   min,centre,max  learned by CALIBRATE (0..1 sticks,
+      cal.<stick>.<axis>=   min,center,max  learned by CALIBRATE (0..1 sticks,
                         axes 0 and 1), as raw values from -1 to 1
       trigcal.<n>=      min,max  learned range of trigger n (0 or 1), 0..1
       invert.<stick>.<axis>=1   invert that axis
@@ -892,7 +892,7 @@
   assignment made in INPUT > PLAYERS (P1 CONTROLLER and so on) always wins over the automatic
   order.
 
-  Under Steam, AAE also honours SDL_GAMECONTROLLER_IGNORE_DEVICES and
+  Under Steam, AAE also honors SDL_GAMECONTROLLER_IGNORE_DEVICES and
   SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, so the physical pad Steam has
   replaced with its own virtual pad is not seen twice.  Nothing to configure.
 

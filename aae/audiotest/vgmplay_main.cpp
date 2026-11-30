@@ -225,6 +225,6 @@ int main(int argc, char** argv)
 	mixer_end();
 	Log::close();
 
-	if (parse_error) return fail("truncated or unrecognised VGM command data");
+	if (parse_error) return fail("truncated or unrecognized VGM command data");
 	return 0;
 }

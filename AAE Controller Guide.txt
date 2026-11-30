@@ -100,10 +100,10 @@ LINUX AND STEAMOS
   feels dead in the middle, set one of the two to zero.
 
 ARCADE STICKS AND ENCODERS
-  Anything that is not recognised as a gamepad is a raw stick: its buttons
+  Anything that is not recognized as a gamepad is a raw stick: its buttons
   are plain buttons 1, 2, 3 and so on, and a hat switch works as a stick. It
   is never given the Xbox combos, so a cabinet's high-numbered buttons can
-  not trigger the menu or exit by accident. The Ultimarc A-PAC is recognised
+  not trigger the menu or exit by accident. The Ultimarc A-PAC is recognized
   as an arcade encoder and the UltraStik as an analog stick on sight; any
   other device that was sorted wrongly can be corrected under
   INPUT > DEVICES (turn ADVANCED on, then TYPE).
@@ -265,11 +265,11 @@ three, apart from what button 2 steps through.
   Stick / D-pad LEFT or RIGHT   Jump to the previous / next letter group
                                 (one jump per push)
   A  (button 1)                 Launch the highlighted game
-  B  (button 2)                 Next list: ALL GAMES, FAVOURITES, RECENTLY
+  B  (button 2)                 Next list: ALL GAMES, FAVORITES, RECENTLY
                                 PLAYED (empty lists are skipped). In DECK it
                                 steps to the next tab instead (ALL GAMES,
-                                FAVOURITES, RECENT, then the makers).
-  X  (button 3)                 Mark / unmark the game as a favourite
+                                FAVORITES, RECENT, then the makers).
+  X  (button 3)                 Mark / unmark the game as a favorite
   Y  (button 4)                 Open the controller help screen
   LS + Start                    Open the menu
   LS + Back                     Exit A.A.E. (see section 11)
@@ -361,7 +361,7 @@ HOW TO MOVE
 
 The footer line always names what the two buttons do on the row you are on.
 Rows that open another page are marked >> at the right edge. Each row shows a
-THIS GAME or ALL GAMES tag where that matters. Greyed rows cannot be used
+THIS GAME or ALL GAMES tag where that matters. Grayed rows cannot be used
 right now, and the footer says why.
 
 There is a short delay (about 6 frames) after the menu opens before it
@@ -442,7 +442,7 @@ ALL GAMES: coins, starts, and the player 1 to 4 sticks and buttons.
 THE RUNNING GAME: its own inputs. Each analog control of the game (paddle,
 dial, trackball, analog stick) is one row that opens its own screen with
 SENSITIVITY, REVERSE, its two direction bindings, KEY SPEED and, for a
-paddle, STICK MODE. With ADVANCED on it also has STICK AXIS, CENTRE SPEED
+paddle, STICK MODE. With ADVANCED on it also has STICK AXIS, CENTER SPEED
 and SPINNER 1:1 (section 10).
 
 9.2 DEVICES
@@ -457,7 +457,7 @@ then:
                 percent on a gamepad and none on arcade sticks. If a worn
                 stick drifts, raise it here. With FOR set to the running
                 game, one game can have its own dead zone.
-  CALIBRATE     Teaches A.A.E. the centre and range of each axis (below).
+  CALIBRATE     Teaches A.A.E. the center and range of each axis (below).
   -- LIVE --    A live readout: raw and shaped values of every stick axis
                 and trigger, the buttons you are holding, and the D-pad.
                 Handy for finding a drifting stick or a dead button.
@@ -472,7 +472,7 @@ SMOOTHING, INVERT and SWAP X AND Y, RESET CALIBRATION and RESET THIS DEVICE.
 Also on the DEVICES list with ADVANCED on: DEFAULTS rows for gamepads, arcade
 sticks and analog sticks, and 4-WAY GATE (on by default).
 
-Rows that cannot be changed in the current position are greyed with the
+Rows that cannot be changed in the current position are grayed with the
 reason: ALL GAMES ONLY while FOR is on a game, NOT AVAILABLE for a device
 A.A.E. cannot tell apart from others. Xbox pads of one model share one set of
 settings. The screen always opens on FOR = ALL GAMES.
@@ -527,14 +527,14 @@ stick. They play from a gamepad, and play best from the real thing.
 
 FROM A GAMEPAD OR ANALOG STICK
   * Paddle games (Warlords and similar) follow the stick's position: a
-    centred stick sits mid-range like a real pot. STICK MODE on the control's
+    centered stick sits mid-range like a real pot. STICK MODE on the control's
     screen can switch this to SPEED.
   * Dials and trackballs move at a speed set by how far you push.
   * Analog sticks and yokes read the stick proportionally. Star Wars, The
-    Empire Strikes Back and Red Baron hold a centred stick centred.
+    Empire Strikes Back and Red Baron hold a centered stick centered.
   * The D-pad and keys give fixed-rate steps. KEY SPEED on the control's
     screen sets the rate.
-  * Some self-centring analog sticks (Aztarac) have CENTRE SPEED, shown with
+  * Some self-centering analog sticks (Aztarac) have CENTER SPEED, shown with
     ADVANCED on.
   * With ADVANCED on, STICK AXIS binds any stick axis or trigger to a control
     (not triggers, for an analog stick): press A, then move the axis you
@@ -664,7 +664,7 @@ GAMEPAD
   BACK / EXIT          LS + Back
 
   Game list: Up/Down = move, Left/Right = jump A-Z, A = launch,
-             B = next list, X = favourite, Y = help.
+             B = next list, X = favorite, Y = help.
 
   Menu: Up/Down = row, Left/Right = value (or tab on the tab bar),
         A = select, B = back, LB / RB = previous / next tab.

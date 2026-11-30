@@ -121,7 +121,7 @@ See [CHANGELOG.txt](CHANGELOG.txt) — the complete revival diary — for everyt
 
 - 🟢 **Phosphor vector glow** — bloom, beam falloff and per-vector intensity, tuned to look like
   a real CRT on a modern panel. Dual-filter pyramid by default, classic 8-pass blur optional.
-- 🎨 **CRT monitor simulation** — separate colour and monochrome shader chains with shadow mask,
+- 🎨 **CRT monitor simulation** — separate color and monochrome shader chains with shadow mask,
   convergence, halation and scanline controls, plus `.png` scanline overlays for the raster games.
 - 🎛️ **Live graphics tuning** — glow, line width, intensity and every monitor knob adjustable
   from the in-game menus, per game.
@@ -161,7 +161,7 @@ See [CHANGELOG.txt](CHANGELOG.txt) — the complete revival diary — for everyt
 
 **Vulkan is the default.** The chain requires **Vulkan 1.3** and rejects anything lower — it is
 built on two 1.3 core features, `dynamicRendering` and `synchronization2`, and there is
-deliberately no 1.2 fallback path. If Vulkan can't initialise at all, AAE falls back to OpenGL
+deliberately no 1.2 fallback path. If Vulkan can't initialize at all, AAE falls back to OpenGL
 by itself.
 
 **The OpenGL chain requires OpenGL 3.3** (its shaders are `#version 330 core`). Pick it
@@ -309,7 +309,7 @@ data directory. That split is deliberate: `flatpak uninstall --delete-data` rese
 and **leaves `~/AAE` and your ROM collection completely alone.**
 
 > The data module packages whatever is sitting in `x64/Release` — including `roms/`, `artwork/`
-> and `samples/`. That makes the resulting bundle a private artefact for your own hardware, not
+> and `samples/`. That makes the resulting bundle a private artifact for your own hardware, not
 > something to hand out. It's a separate module precisely so it's obvious what comes out first.
 
 ### Raspberry Pi 5

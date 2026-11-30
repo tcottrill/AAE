@@ -31,7 +31,10 @@ namespace {
 
 	// ---- The rail: names sit on a circle whose centre is off to the right ----
 	constexpr float kCx = 1060.0f;
-	constexpr float kCy = 384.0f;
+	constexpr float kCy = 396.0f;
+	// The rail is 5% taller than it is wide, as it always appeared: video.ini
+	// [gui] used to stretch the frontend by that much (see driver_gui.cpp).
+	constexpr float kRy = 1.0518f;
 	constexpr float kR = 520.0f;
 	constexpr float kStep = 0.073f;      // radians between neighbouring names (~38 units)
 	constexpr int   kRowsEachSide = 8;
@@ -45,15 +48,15 @@ namespace {
 	// Rows under the title, top to bottom: headline (year and maker, or the
 	// monitor type), two fact lines, the play count. Kept close together so
 	// the preview box and the description below it sit as high as they can.
-	constexpr int kHeadY  = 514;
-	constexpr int kFact1Y = 489;
-	constexpr int kFact2Y = 466;
-	constexpr int kFact3Y = 443;
+	constexpr int kHeadY  = 533;
+	constexpr int kFact1Y = 507;
+	constexpr int kFact2Y = 483;
+	constexpr int kFact3Y = 458;
 
 	// ---- Letter rail down the left edge ----
 	constexpr float kRailX = 18.0f;
-	constexpr float kRailTop = 650.0f;
-	constexpr float kRailStep = 23.0f;
+	constexpr float kRailTop = 676.0f;
+	constexpr float kRailStep = 24.2f;
 
 	rgb_t dim(int level)   // level 0..255, a blue-white that fades with distance
 	{
@@ -74,12 +77,12 @@ namespace {
 
 	// ---- Description under the preview box ----
 	// Starts a clear gap below the preview box's frame (whose bottom edge is
-	// at y = 252 for a full-height picture) and runs to just above the bottom
+	// at y = 262 for a full-height picture) and runs to just above the bottom
 	// of the screen.
-	constexpr float kBlurbTop = 212.0f;
-	constexpr float kBlurbStep = 20.0f;
+	constexpr float kBlurbTop = 215.0f;
+	constexpr float kBlurbStep = 21.0f;
 	constexpr float kBlurbScale = 1.15f;
-	constexpr int   kBlurbLines = 9;      // last line at y = 52
+	constexpr int   kBlurbLines = 9;      // last line at y = 47
 
 	// Greedy word wrap to `width` at `scale`, measured with the font's real
 	// glyph widths. Stops after maxLines, marking the cut with "...".
@@ -161,14 +164,16 @@ namespace {
 
 		// The rail itself: a faint arc just inside the names.
 		{
-			const float span = kStep * (kRowsEachSide + 0.6f);
+			// Ends just past the first and last names; 0.6 of a row further and
+			// the top end touched the title.
+			const float span = kStep * (kRowsEachSide + 0.1f);
 			const int segs = 28;
 			float lx = 0, ly = 0;
 			for (int i = 0; i <= segs; ++i)
 			{
 				const float a = -span + (2.0f * span * i) / segs;
 				const float x = kCx - (kR + 16.0f) * std::cos(a);
-				const float y = kCy + (kR + 16.0f) * std::sin(a);
+				const float y = kCy + (kR + 16.0f) * kRy * std::sin(a);
 				if (i > 0) VF.DrawLine(lx, ly, x, y, COL_DIM);
 				lx = x; ly = y;
 			}
@@ -188,7 +193,7 @@ namespace {
 
 			const float a = d * kStep;
 			const float x = kCx - kR * std::cos(a);
-			const float y = kCy - kR * std::sin(a) - 9.0f;  // later names go downward
+			const float y = kCy - kR * kRy * std::sin(a) - 9.0f;  // later names go downward
 			const bool  isSel = (pos == cur);
 			const int   level = 255 - (int)(std::fabs(d) * 24.0f);
 
@@ -240,11 +245,11 @@ namespace {
 		phase += 0.018f;
 
 		// Which list this is, and how big.
-		VF.Print(kPaneX, 636, COL_FRAME, 1.4f, "%s   %d", fe::filter_name(), fe::count());
+		VF.Print(kPaneX, 661, COL_FRAME, 1.4f, "%s   %d", fe::filter_name(), fe::count());
 
 		// Title: full size if it fits, scrolling inside the pane if not.
-		VF.PrintMarquee(kPaneX, 560, kPaneW, COL_WHITE, 2.8f, "%s", g->description.c_str());
-		VF.DrawLine(kPaneX, 546.0f, kPaneX + kPaneW, 546.0f, COL_HINT);
+		VF.PrintMarquee(kPaneX, 582, kPaneW, COL_WHITE, 2.8f, "%s", g->description.c_str());
+		VF.DrawLine(kPaneX, 567.0f, kPaneX + kPaneW, 567.0f, COL_HINT);
 
 		const fe::GameInfo& info = fe::info(g->gameNum);
 
@@ -295,7 +300,7 @@ namespace {
 		else
 			VF.Print(kPaneX, kFact3Y, COL_DIM, 1.3f, "NOT PLAYED YET");
 		if (fe::is_favorite(g->gameNum))
-			VF.Print(kPaneX + 250.0f, kFact3Y, COL_PINK, 1.3f, "* FAVOURITE");
+			VF.Print(kPaneX + 250.0f, kFact3Y, COL_PINK, 1.3f, "* FAVORITE");
 
 		// Preview box: the game's clip is drawn here by the overlay stage
 		// when there is one; until then, a tumbling stand-in.
@@ -311,7 +316,7 @@ namespace {
 		const float hy = kWheelPreviewCy + 50.0f;
 		VF.Print(hx, (int)(hy),          COL_HINT, 1.3f, "BTN1  PLAY");
 		VF.Print(hx, (int)(hy - 26.0f),  COL_HINT, 1.3f, "BTN2  NEXT LIST");
-		VF.Print(hx, (int)(hy - 52.0f),  COL_HINT, 1.3f, "BTN3  FAVOURITE");
+		VF.Print(hx, (int)(hy - 52.0f),  COL_HINT, 1.3f, "BTN3  FAVORITE");
 		VF.Print(hx, (int)(hy - 78.0f),  COL_HINT, 1.3f, "</>   LETTER");
 		VF.Print(hx, (int)(hy - 104.0f), COL_DIM,  1.3f, "HOLD UP/DOWN TO SPIN");
 	}

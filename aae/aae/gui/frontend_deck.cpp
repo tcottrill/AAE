@@ -276,7 +276,7 @@ namespace {
 		else
 			VF.Print(kPaneX, kFact3Y, COL_SOFT, 1.3f, "NOT PLAYED YET");
 		if (fe::is_favorite(g->gameNum))
-			VF.Print(kPaneX + 250.0f, kFact3Y, COL_PINK, 1.3f, "* FAVOURITE");
+			VF.Print(kPaneX + 250.0f, kFact3Y, COL_PINK, 1.3f, "* FAVORITE");
 
 		const fe::GameFiles& f = fe::files(g->gameNum);
 		VF.Print(kPaneX, kFact4Y, f.roms ? COL_GOOD : COL_BAD, 1.3f, f.roms ? "ROMS OK" : "ROMS MISSING");
@@ -306,7 +306,7 @@ namespace {
 	void draw_footer()
 	{
 		VF.Print(kL + 22.0f, 36, COL_HINT, 1.25f,
-			"BTN1 PLAY   BTN2 NEXT TAB   BTN3 FAVOURITE   </> LETTER");
+			"BTN1 PLAY   BTN2 NEXT TAB   BTN3 FAVORITE   </> LETTER");
 
 		char pos[32];
 		snprintf(pos, sizeof(pos), "%d/%d", fe::count() ? fe::index() + 1 : 0, fe::count());

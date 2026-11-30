@@ -1,3 +1,345 @@
+11/30/26
+Release 2.50
+
+Highlights
+- The system menus are completely redesigned: a tabbed layout that works
+  from a stick and two buttons, picture tuning with the game in view, and
+  cabinet controls for machines with no keyboard.
+- Two new frontend styles, WHEEL and DECK, with video and snapshot
+  previews, favorites, recent games and MAME history.xml details.
+- The Linux input system is overhauled: pad ordering, stable pad ids, Steam
+  Input handling, device filters and timing diagnostics.
+- Every controller in SDL's gamepad database is supported, mapped the way
+  SDL maps it, and SDL's automapper handles pads that are not in it. Only
+  SDL's data is used; AAE still does not use the SDL library.
+- Keyboards, mice and other USB devices show their real names on Windows,
+  from the device itself or, as a fallback, the USB ID Repository's list of
+  known vendors and products (usb.ids beside aae.exe). Linux already had
+  them.
+- Gamepad sticks are now analog in the games that use them: paddles and
+  yokes follow how far you push, dials and trackballs move at a speed set
+  by how far you push, with per-device settings and a live readout on each
+  joystick's screen under INPUT > DEVICES.
+- HDR10 output under Vulkan.
+- DISPLAY SYNC and retimed Atari vector boards (see Timing below).
+- The Sega G-80 speech board and Universal Sound Board are now emulated (see
+  Sound below; some romsets need more ROMs).
+
+New games
+- Two Sega G-80 homebrew games by Jeff Mathews (github.com/smdjeff/sega-vector):
+  Galkon (galkon.zip) and Attack Vektor (atvector.zip). Both run on the
+  Star Trek hardware and also need startrek.zip in the roms folder.
+- Major Havoc - The Promised End 1.04: mhavocpe is now 1.04, and mhavocpete
+  is the 1.04 Tournament edition. The earlier 1.01 is now mhavocpe101.
+
+Sound
+- *NOTE* Space Fury, Zektor and Star Trek romsets must now include the speech
+  board ROMs, as current MAME sets do.
+- Sega G-80: the speech board (Space Fury, Zektor, Star Trek) and the
+  Universal Sound Board (Tac/Scan, Star Trek) are emulated instead of played
+  from samples. Tac/Scan and Star Trek no longer use sample files.
+- Volume: every game was rebalanced. The volume sliders follow a new curve,
+  so a slider left below full is quieter than before; you may want to set
+  yours again.
+- Bosconian: the voice volume now takes effect.
+- Moon Patrol: the sound CPU now runs at full speed.
+- Fixed a faint ticking in sound-chip audio for games whose frame rate does
+  not divide the sound card's rate evenly (Moon Patrol at any rate; the
+  40-frame games at 44100 Hz).
+
+Frontend: two new styles
+- FRONTEND STYLE in the menu (aae.ini [main] gui_style): CLASSIC (the
+  original screen), WHEEL (names on a curved rail with a detail pane) or
+  DECK (one framed panel with tabs for ALL GAMES, FAVORITES, RECENT and the
+  main makers).
+- Favorites (button 3), recently played and play counts. The selected game
+  is remembered between runs.
+- Previews: the selected game shows a looping video clip (<driver name>.mp4)
+  or a snapshot (<driver name>.png), from aae.ini video_path / snap_path or
+  frontend/videos and frontend/snaps beside aae.exe. Clips need the FFmpeg
+  7.1 DLLs beside aae.exe; without them snapshots are shown. A game's own
+  clip or snapshot comes first, then its parent set's.
+- Year, maker and description from MAME's history.xml (optional:
+  history/history.xml beside aae.exe, or aae.ini history_path).
+- FRONTEND FILTER (vector only, or vector + black-and-white raster) and
+  HIDE CLONES.
+
+Menus: completely redesigned
+- Tabs QUICK, VIDEO, VECTOR (MONITOR for raster games), SOUND, INPUT, GAME.
+  Works with a stick and two buttons; shoulder buttons also change tab.
+  QUICK has the volume, picture settings, artwork switches, PAUSE GAME,
+  RETURN TO GAME and EXIT GAME.
+- New look: dark backdrop with an outline frame, gauges for numbers, THIS
+  GAME or ALL GAMES on each row, and a footer naming the controls.
+- Changing a beam, glow or CRT setting folds the menu down to a strip at the
+  bottom, so you see the game at full brightness while you tune it. A paused
+  game is redrawn so the change shows on the still picture.
+- Button and key lists (INPUT > CONTROLS): REBIND, CLEAR or RESTORE DEFAULT.
+  Left/right no longer clears a binding by accident.
+- Settings are saved when a page is left and only when something changed.
+- RESET THIS TAB / RESET THIS PAGE put the picture settings back to their
+  defaults. EXIT GAME and RESET GAME rows.
+- The ARTWORK row is now BACKDROP, which is what it switches.
+
+Controllers
+- The INPUT tab has three screens, CONTROLS, DEVICES and PLAYERS, plus
+  ADVANCED and CONTROLLER HELP.
+  CONTROLS is every button and key binding. FOR chooses the list: MENU AND
+  SYSTEM (Open Menu, Pause, Exit and the other hotkeys), ALL GAMES, or the
+  running game. SHOW chooses PAD BUTTONS or KEYBOARD. RESET THESE CONTROLS
+  restores the defaults of the list shown. Each analog control of the running
+  game (paddle, dial, trackball, analog stick) is a row that opens its own
+  screen: SENSITIVITY, REVERSE, its two direction bindings, KEY SPEED and, for
+  a paddle, STICK MODE.
+  DEVICES lists every joystick and mouse with the player using it; each opens
+  one screen of its own settings.
+  PLAYERS sets which controller, spinner or mouse, and keyboard each player
+  uses (P1 CONTROLLER, P1 SPINNER/MOUSE, P1 KEYBOARD and so on).
+  The separate button and key pages, and the analog controls page, are now
+  part of CONTROLS.
+- Cabinets without a keyboard: INPUT > PLAYERS > CABINET CONTROLS makes
+  Start 1 a shift key. Start 1 + right opens the menu, Start 1 + down
+  pauses, Start 1 + Start 2 goes back and exits.
+- Joystick buttons 11 to 32 can be bound. Open Menu, Pause and Exit can be
+  bound to a joystick button. Pad B can be bound too.
+- A joystick reported as a hat now works as a stick, in games and menus.
+- The menu follows the Player 1 pad set in INPUT > PLAYERS, not JOY 1.
+- PLAYERS: AUTO rows show the device they use, e.g.
+  AUTO (JOY 1: G-PAC Controller *), AUTO (ALL MICE), AUTO (ALL KEYBOARDS).
+  Keyboards and mice show their product names (e.g. "Gaming MECH KB")
+  instead of "HID Keyboard Device".
+- Gamepads are mapped with SDL's gamepad database on Windows and Linux.
+  The community SDL_GameControllerDB now ships as gamecontrollerdb.txt
+  beside aae.exe (about 870 more Windows and 750 more Linux pads); add your
+  own mappings to it, or drop in a newer copy.
+- aae.ini [input] joystick_ignore = vvvv:pppp, vvvv:* or name=text hides a
+  device (Linux, and DirectInput devices on Windows).
+- Twin-stick games: Player 1's right thumbstick is the second stick.
+- Analog precision on gamepads: paddles (Warlords) follow the stick's
+  position, so a centered stick sits mid-range like a real pot. Other analog
+  controls follow the stick's speed. Star Wars and Red Baron aim finer, and
+  D-pad left now reaches the same as right.
+- Xbox (XInput) pads on Windows are shown by name (XBOX CONTROLLER) and can
+  now be calibrated and given their own settings under INPUT > DEVICES; pads
+  of the same model share them. On a system where Windows does not report
+  the model the pad stays XINPUT PAD n and keeps the type's settings.
+- On a joystick's screen, settings that cannot be changed right now are
+  grayed with the reason (ALL GAMES ONLY while FOR is on a game, NOT
+  AVAILABLE for a device that cannot have them), and the screen always opens
+  on FOR = ALL GAMES.
+- Directions on Xbox pads count at 25% of stick travel. Arcade sticks and
+  encoders on Linux: 50% of travel, no dead zone.
+- 4-way games (Jr. Pac-Man and others): an analog stick, a gamepad
+  thumbstick or an analog arcade stick, now behaves like a 4-way stick with
+  a restrictor. It gives one direction at a time, the one you push hardest,
+  so left, right, up and down are easy to hit. The D-pad, keys, arcade
+  encoders and 8-way games are unchanged. It can be turned off under
+  INPUT > DEVICES with ADVANCED (on the INPUT tab) on (4-WAY GATE, aae.ini
+  stick_4way_gate).
+- SPINNER 1:1 for Tempest: one turn of your spinner equals one turn of the
+  original knob (72 counts). On INPUT > DEVICES open your spinner (the mouse
+  row) and use COUNTS PER TURN to learn it. It opens its own screen: turn the
+  spinner one full turn and press its button to finish, or ESC to cancel
+  (pressing before it has turned is refused). Assign it to the player on
+  INPUT > PLAYERS (P1 SPINNER/MOUSE), then, with ADVANCED on, turn on
+  SPINNER 1:1 on the dial's own screen (INPUT > CONTROLS, FOR the game). The
+  control's Sensitivity trims it. Off by
+  default; other spinner games are added as their original figures are
+  confirmed. A build older than this one that saves the game's cfg drops
+  the setting.
+- Linux: AAE now turns off the kernel's own smoothing of analog sticks and
+  triggers on gamepads so the stick follows your hand more closely, most
+  noticeable on Bluetooth Xbox pads. AAE puts the kernel's setting back when
+  the pad disconnects or AAE exits. linux_axis_fuzz=keep in aae.ini [input]
+  turns this off.
+- The gamepad dead zone fell from 24% (Xbox) to 10%. If a worn stick
+  drifts, raise its DEAD ZONE on its screen under INPUT > DEVICES (or, with
+  ADVANCED on, DEFAULTS: GAMEPADS there).
+- Triggers (L2/R2) and every stick axis can be bound, including a pot bound
+  to a game's paddle with STICK AXIS (on the paddle's own screen, ADVANCED on).
+- Per-type defaults, with ADVANCED on, under INPUT > DEVICES: DEFAULTS:
+  GAMEPADS, ARCADE STICKS and ANALOG STICKS each have dead zone, saturation,
+  digital threshold, hysteresis and (gamepads) the trigger threshold (aae.ini
+  [input] stick_* keys, see AAE Configuration Options.txt). Hysteresis is now
+  kept per type (stick_hysteresis_pad, _arcade, _analog) and the trigger
+  threshold as trigger_threshold_pad; a missing key uses the older
+  stick_hysteresis / trigger_threshold value. A single device can also have
+  its own HYSTERESIS and TRIGGER THRESHOLD (input_devices.ini hysteresis and
+  trigger_threshold).
+- Each joystick's screen under INPUT > DEVICES has a live readout: raw and
+  shaped values for every stick axis and trigger, so you can tune by eye, the
+  buttons you are holding (shoulder buttons, and the triggers once they pass
+  their threshold, included) and the D-pad.
+- STICK MODE (AUTO / POSITION / SPEED) and STICK AXIS per analog control,
+  saved per game, on the control's own screen. A build older than this one
+  drops them the next time it saves that game's cfg.
+- Steam Input's own dead zone adds to AAE's. Set one of them to zero if the
+  stick feels dead in the middle.
+- INPUT > DEVICES: every connected joystick and mouse is listed with the
+  player using it, and each opens one screen. Every row that opens another
+  screen is marked >> at the right edge. A joystick's screen starts with FOR
+  (ALL GAMES, or the running game), then DEAD ZONE, CALIBRATE and the live
+  readout. With FOR set to the running game, a game that needs a different
+  dead zone gets one right there (Xbox pads too); with ADVANCED on, that
+  game can also have its own SATURATION, DIGITAL THRESHOLD and CURVE. Every
+  other row reads ALL GAMES ONLY while FOR is a game.
+  The ADVANCED switch is on the INPUT tab itself: with it off the expert
+  rows are hidden (the DEFAULTS screens and 4-WAY GATE on DEVICES, the
+  ADVANCED section of each joystick screen, and STICK AXIS, CENTER SPEED and
+  SPINNER 1:1 on an analog control's screen). Hidden settings keep working.
+  With it on a joystick's screen has an ADVANCED section: TYPE, SATURATION,
+  DIGITAL THRESHOLD, HYSTERESIS, TRIGGER THRESHOLD, DEAD ZONE SHAPE, CURVE,
+  ANTI DEAD ZONE, SMOOTHING (LAG), INVERT and SWAP X-Y, RESET CALIBRATION and
+  RESET THIS DEVICE. Xbox pads and a few other devices have no settings of
+  their own: their screen changes every device of that type. Settings are
+  kept in input_devices.ini beside aae.ini. Nothing changes in how any game
+  plays until you change a setting.
+- Analog sticks such as the Ultimarc UltraStik have their own group of
+  defaults (ANALOG STICKS under DEFAULTS, same values as arcade sticks). The
+  Ultimarc A-PAC is recognized as an arcade encoder and the UltraStik as an
+  analog stick; set TYPE by hand (ADVANCED on) for any other device that is
+  sorted wrongly.
+- Each joystick's screen can CALIBRATE. It runs on its own screen with one
+  instruction at a time: let go of the stick, then move it to every edge
+  while the live values show, and press A (button 1) to finish or B (ESC) to
+  cancel. Other buttons are ignored, and finishing before the stick has moved
+  is refused. AAE learns the center and range of each axis and suggests a
+  dead zone. ADVANCED adds INVERT, SWAP X-Y, RESET
+  CALIBRATION, DEAD ZONE SHAPE (CIRCLE or CROSS), CURVE, ANTI DEAD ZONE and
+  SMOOTHING (LAG). SMOOTHING adds lag and is off by default. A game's own
+  CURVE is set with FOR on the game (ADVANCED). These need a device AAE can
+  tell apart (not Xbox pads), except the per-game dead zone, saturation,
+  digital threshold and curve.
+- Spinners and trackballs: each mouse shows in INPUT > DEVICES with its own
+  SPEED (10 to 400 percent), used when that mouse is assigned to a player on
+  PLAYERS. Its screen also has COUNTS PER TURN, a live readout and a reset.
+- An analog control's own screen (INPUT > CONTROLS, FOR the game) has a
+  CENTER SPEED for self-centering analog sticks (Aztarac, ADVANCED on). Saved
+  in the game's cfg; an older AAE that saves that cfg drops it.
+- An analog control no longer jumps for a frame when you change its stick,
+  STICK AXIS capture picks the axis you moved most, and a newly plugged
+  device uses its saved settings straight away.
+- Star Wars / Empire Strikes Back: a centered yoke now stays centered
+  (aae.ini starwars_yoke_cal = 0 for the game's own calibration).
+- Red Baron: a centered stick now flies straight from the first frame; the
+  plane no longer keeps rolling until the stick has been pushed hard both
+  ways (aae.ini redbaron_pot_cal = 0 for the game's own calibration).
+
+Video
+- HDR10 output (Vulkan) on HDR displays, with the brightest beams expanded
+  to the display's peak. HDR settings are on the Video tab; off by default.
+- -monitor N now opens on the right display.
+
+Linux / SteamOS: input overhauled
+- Pads are ordered at startup: full gamepads first, then other pads, sticks
+  and axis-only devices. Keyboard and mouse nodes are never taken as pads,
+  and pad ids stay the same between runs.
+- Steam Input: in Game Mode the real pad and Steam's virtual pad no longer
+  show up as two players. Started outside Steam, Steam's copy of a pad gets
+  no slot while the real pad is connected (it was playing Player 2).
+- HID-layout pads (e.g. Xbox Wireless over Bluetooth) get their right stick.
+- Pad timing lines in the log, for tracking down control lag.
+- Only one copy of AAE runs at a time.
+- Wayland: the desktop no longer shows through artwork.
+
+Timing: new DISPLAY SYNC setting for the Atari 246 Hz vector boards
+- Applies to Asteroids, Asteroids Deluxe, Tempest, Vector Breakout, Quantum,
+  Black Widow, Gravitar, Space Duel, Lunar Battle, Red Baron, Battlezone and
+  Bradley Trainer. These boards interrupt the CPU 246.09 times a second and
+  draw 61.5 pictures a second, which a 60 Hz display cannot show without
+  dropping a picture now and then.
+- Battlezone and Bradley Trainer draw 41 pictures a second and are shown at
+  40. LOCK TO 60 HZ makes that exact; BOARD SPEED drops a redraw about once a
+  second.
+- Red Baron is now shown at 60 frames a second (was 40). The game redraws its
+  picture every 4 interrupts, not every 6 like Battlezone.
+- Video menu > DISPLAY SYNC: LOCK TO 60 HZ (default) or BOARD SPEED
+  ([main] display_sync = lock60 or board, in aae.ini or a game's own ini).
+  It is shown only for these games and takes effect the next time the game
+  starts.
+- LOCK TO 60 HZ slows the whole board together by 2.5%: CPU, POKEY sound
+  chips and the vector generator. Every timing relationship on the board is
+  kept and the picture never skips. The game plays 2.5% slow and POKEY sound
+  is 2.5% lower in pitch than in earlier releases.
+- BOARD SPEED runs the real clocks. Speed and pitch are exact; on a fixed
+  60 Hz display the picture skips about once every 40 frames.
+- Earlier releases slowed only the interrupt and left the chips at full
+  speed. That kept the picture steady but changed how much sound-chip and
+  vector time fit between interrupts. Space Duel's shield sound was wrong
+  because of it and is now correct in both modes.
+
+Timing: all games
+- A CPU no longer runs a few cycles past the end of every frame. The extra
+  cycles are carried into the next frame, so each CPU runs exactly its rated
+  speed and sound chips timed from the CPU stay in step with it.
+
+Timing: Sega G-80 vector games
+- The CPU now runs at the board's 3.87 MHz with its memory wait states (was
+  3 MHz with none).
+
+Timing: Star Wars and The Empire Strikes Back
+- Shown at 40 frames a second (was 30). The games redraw the picture up to
+  41 times a second and move the gunsight on each redraw, so aiming is
+  smoother. Game speed is unchanged.
+
+Fixes
+- Xevious: shown upright in the correct 3:4 shape, and the wall of Bacura at
+  the start of the game is gone.
+- Dig Dug: the CPUs and sound now run from the board's clock (3.072 MHz, was
+  3.125 MHz).
+- Speed Freak: 1st and 4th gear were swapped.
+- Boxing Bugs: the dial turned the wrong way.
+- Space Wars: Reset Playfield is a button (key R), no longer a DIP switch.
+- Sundance: Player 2 fire defaults to V, so it no longer also selects
+  square 4.
+- Tail Gunner: the stick has its full 12-bit range. An old saved tailg.cfg is
+  ignored once.
+- Space Duel, Black Widow, Gravitar, Lunar Battle: the POKEY clock is now the
+  board's 1.512 MHz (was 1.5 MHz). Fixes an option switch flickering on the
+  Space Duel self-test screen.
+- Gravitar: the CPU clock is now 1.512 MHz (was 1.515 MHz).
+- Missile Command: the CPU now runs at the board's average speed, 1.17 MHz
+  (was 1.0 MHz). The game is about 17% faster.
+- Warlords: passes its POKEY protection check without the old CPU stall.
+
+Other
+- The log file is now aae_log.txt (was systemlog.txt).
+- Frontends such as Yamfe get MAME-style exit codes and a one-line reason
+  on stderr when a game cannot start.
+
+For developers
+- Setting the environment variable AAE_TIMING_PROBE to a file name writes a
+  timing log (frames, interrupts, vector generator, POKEY writes);
+  tools/timing_probe_report.py prints a report from it.
+- The aae_headless CMake target builds and runs again.
+
+11/7/26
+Release 2.10
+Sound: new AUDIO FILTER setting (Windows and Linux)
+- Sound menu > AUDIO FILTER: OFF, LIGHT or WARM (aae.ini [main] audio_filter,
+  default LIGHT). A gentle MAME-style low-pass on the final mix that takes the
+  harshness off the highs: LIGHT rolls off above about 12 kHz, WARM above
+  about 7 kHz. The change is heard immediately and is saved to aae.ini.
+- Sound chips that run at a high internal rate (Namco, Astrocade, Exidy 440,
+  TMS5220 and similar) are now band-limited before being brought down to the
+  output rate, which removes a faint aliasing whine.
+
+Sound: new OUTPUT MODE setting (Windows and Linux)
+- Sound menu > OUTPUT MODE: AUTO, SOUNDBAR, 5.1 SURROUND or STEREO
+  (aae.ini [main] audio_output). It takes effect the next time a game starts;
+  the ACTIVE line shows what the running game is using.
+- SOUNDBAR is for a PC -> TV -> soundbar chain where the TV passes only stereo
+  on: mono game sounds are widened so the soundbar can make rear and sub
+  channels from them. AUTO picks it on Windows when the default output is
+  HDMI/DisplayPort. This is stereo processing, not Dolby/DTS passthrough.
+- 5.1 SURROUND (Windows): on a 5.1 device AAE now fills the center, sub and
+  rear speakers itself instead of leaving them silent. Set the device to 5.1
+  in Windows Sound settings first.
+- Space Fury, Red Baron, Lunar Lander and Zektor sound effects (stored as two identical
+  channels) are now mono files, so SOUNDBAR mode widens them too. Older sample packs
+  with such files are converted when they load. On Windows they
+  play about 3 dB louder, the same level as on Linux.
+
 10/4/26
 Release 2.00
 

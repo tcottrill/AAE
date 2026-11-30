@@ -858,7 +858,7 @@ int cpu_i8039::exec(int cycles)
 		// ================================================================
 		default:
 			if (log_debug_rw)
-				LOG_INFO("I8039 unrecognised opcode %02X at %04X", opcode, (reg_PC - 1) & PROG_MASK);
+				LOG_INFO("I8039 unrecognized opcode %02X at %04X", opcode, (reg_PC - 1) & PROG_MASK);
 			cycles -= 1;
 			break;
 
