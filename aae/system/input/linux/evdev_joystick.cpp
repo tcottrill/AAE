@@ -1487,6 +1487,13 @@ void joystick_stop_rumble(int player)
 	s_devices[s_pads[player].devIndex].StopRumble();
 }
 
+bool joystick_has_rumble(int player)
+{
+	if (player < 0 || player >= s_numPads) return false;
+	if (s_pads[player].devIndex < 0) return false;
+	return s_devices[s_pads[player].devIndex].SupportsRumble();
+}
+
 void set_joystick_hotplug_callback(JoystickHotplugCallback callback)
 {
 	s_hotplugCallback = callback;

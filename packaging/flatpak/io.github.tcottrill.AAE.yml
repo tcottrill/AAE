@@ -26,7 +26,9 @@
 
 app-id: io.github.tcottrill.AAE
 runtime: org.freedesktop.Platform
-runtime-version: '24.08'
+# 26.08: newest Freedesktop runtime on Flathub (2026-11). 24.08 is end of
+# life there; check `flatpak remote-ls flathub --runtime` before each release.
+runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
 command: aae-launcher.sh
 
@@ -47,8 +49,8 @@ finish-args:
   # -x11 on the command line, override the choice, and a Wayland attempt that
   # fails falls back to X11 on its own.
   #
-  # No module is needed to build the Wayland side: the 24.08 SDK ships
-  # wayland-client 1.23, wayland-cursor, wayland-egl, xkbcommon, wayland-protocols
+  # No module is needed to build the Wayland side: the 26.08 SDK ships
+  # wayland-client 1.26, wayland-cursor, wayland-egl, xkbcommon, wayland-protocols
   # and wayland-scanner, and CMakeLists enables the backend when it finds them.
   - --socket=wayland
   - --socket=x11
@@ -290,6 +292,7 @@ modules:
           - aae_win7_7_8_26.zip
           - aae.ini.bak
           - systemlog.txt
+          - aae_log.txt
           - audiotest.log
           - original docs from 2007
           - hi
@@ -309,6 +312,18 @@ modules:
           - roms
           - artwork
           - samples
+          # frontend/ (preview videos, snapshots) and history/ (history.xml)
+          # also come from publicdata, and only in a --testing build.
+          - frontend
+          - history
+          # The frontend's saved state (favourites, play counts): user state.
+          - frontend.cfg
+          # Windows FFmpeg runtime; Linux uses the Flatpak runtime's FFmpeg.
+          - avcodec-61.dll
+          - avformat-61.dll
+          - avutil-59.dll
+          - swscale-8.dll
+          - swresample-5.dll
       # roms/artwork/samples for the chosen --release/--testing mode, staged
       # by build-flatpak.sh. Built without that script, this dir is missing
       # and the build fails - deliberately, rather than guessing a data set.
@@ -321,6 +336,10 @@ modules:
       - cp -r publicdata/roms    /app/share/aae/
       - cp -r publicdata/artwork /app/share/aae/
       - cp -r publicdata/samples /app/share/aae/
+      # Frontend previews and history.xml: staged only by a --testing build
+      # (export-game-data.sh), so a release bundle has neither.
+      - if [ -d publicdata/frontend ]; then cp -r publicdata/frontend /app/share/aae/; fi
+      - if [ -d publicdata/history ]; then cp -r publicdata/history /app/share/aae/; fi
       - cp -r aaedata/ini     /app/share/aae/ 2>/dev/null || true
       # pleiads/ is NOT shipped. It looks like runtime data and is not: the
       # driver loads its melody and effect samples from samples/pleiads.zip
@@ -351,11 +370,27 @@ modules:
       # control layout on every install.
       - install -Dm644 aaedata/cfg/default.cfg /app/share/aae/cfg/default.cfg
       - install -Dm644 aaedata/cfg/gui.cfg     /app/share/aae/cfg/gui.cfg
-      - install -Dm644 aaedata/aae.ini   /app/share/aae/aae.ini
+      # A release seeds the public repo's aae.ini (export-game-data.sh writes it
+      # as aae.release.ini); a testing bundle seeds this machine's own.
+      - if [ -f publicdata/aae.release.ini ]; then install -Dm644 publicdata/aae.release.ini /app/share/aae/aae.ini;
+        else install -Dm644 aaedata/aae.ini /app/share/aae/aae.ini; fi
+      # The seeded ini always starts in the WHEEL frontend, whatever style the
+      # build machine's own aae.ini happens to be left in.
+      - sed -i -E 's/^(gui_style[[:space:]]*=[[:space:]]*)[A-Za-z]+/\1wheel/' /app/share/aae/aae.ini
+      # The developer's aae.ini may point the frontend at Windows drives
+      # (video_path=E:/...). Comment out any drive-letter path so Linux uses
+      # the defaults: frontend/videos, frontend/snaps and history/history.xml
+      # in the data directory, which the launcher links to the shipped copies.
+      - sed -i -E 's/^[[:space:]]*((video_path|snap_path|history_path)[[:space:]]*=[[:space:]]*[A-Za-z]:.*)$/;\1/'
+        /app/share/aae/aae.ini
+      - if grep -E '^[[:space:]]*(video_path|snap_path|history_path)[[:space:]]*=[[:space:]]*[A-Za-z]:' /app/share/aae/aae.ini; then exit 1; fi
       - install -Dm644 aaedata/video.ini /app/share/aae/video.ini
       # VECSIM DVG engine rects (config.cpp picks it per game when that
       # engine is selected); without it those games fall back to video.ini.
       - install -Dm644 aaedata/video_vecsim.ini /app/share/aae/video_vecsim.ini
+      # SDL_GameControllerDB (community gamepad mappings, zlib licence), read
+      # from beside aae.ini; the launcher links every shipped *.txt there.
+      - install -Dm644 aaedata/gamecontrollerdb.txt /app/share/aae/gamecontrollerdb.txt
       # Shipped documentation, linked beside aae.ini by the launcher so it
       # sits with the settings it describes. "AAE Controller Guide.txt"
       # is NOT here - it exists only in the repo root, so the aae module

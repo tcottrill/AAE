@@ -180,6 +180,18 @@ done
 #
 # video2.ini was renamed video_vecsim.ini (2026-11): keep the target's tuned
 # copy by moving it to the new name before seeding.
+# A release payload seeds the public repo's aae.ini, which export-game-data.sh
+# left as aae.release.ini - not this machine's own. An aae.ini already on the
+# target still wins (it is that machine's tuning) unless --force-config.
+if [ -f "$DEST/x64/Release/aae.release.ini" ]; then
+    if [ ! -f "$DEST/x64/Release/aae.ini" ] || [ "$FORCE_CONFIG" = "1" ]; then
+        mv -f "$DEST/x64/Release/aae.release.ini" "$DEST/x64/Release/aae.ini"
+        echo "  seeded aae.ini from the public repo"
+        RELEASE_INI_SEEDED=1
+    else
+        rm -f "$DEST/x64/Release/aae.release.ini"
+    fi
+fi
 if [ -f "$DEST/x64/Release/video2.ini" ] && [ ! -f "$DEST/x64/Release/video_vecsim.ini" ]; then
     mv "$DEST/x64/Release/video2.ini" "$DEST/x64/Release/video_vecsim.ini"
     echo "  renamed the target's video2.ini to video_vecsim.ini"

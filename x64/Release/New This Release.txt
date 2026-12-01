@@ -53,7 +53,10 @@ Frontend: two new styles
   DECK (one framed panel with tabs for ALL GAMES, FAVORITES, RECENT and the
   main makers).
 - Favorites (button 3), recently played and play counts. The selected game
-  is remembered between runs.
+  is remembered between runs. Button 2 steps through ALL GAMES, FAVORITES
+  and RECENTLY PLAYED in WHEEL and through the tabs in DECK; CLASSIC always
+  shows every game.
+- A spinner (player 1's mouse) scrolls the game list in every style.
 - Previews: the selected game shows a looping video clip (<driver name>.mp4)
   or a snapshot (<driver name>.png), from aae.ini video_path / snap_path or
   frontend/videos and frontend/snaps beside aae.exe. Clips need the FFmpeg
@@ -100,6 +103,9 @@ Controllers
 - Cabinets without a keyboard: INPUT > PLAYERS > CABINET CONTROLS makes
   Start 1 a shift key. Start 1 + right opens the menu, Start 1 + down
   pauses, Start 1 + Start 2 goes back and exits.
+- Panels with only left/right on the stick (the Asteroids layout): in the
+  menu the keys bound to P1 Button 1 and P1 Button 2 move down and up, and
+  the spinner moves through the rows (right = down).
 - Joystick buttons 11 to 32 can be bound. Open Menu, Pause and Exit can be
   bound to a joystick button. Pad B can be bound too.
 - A joystick reported as a hat now works as a stick, in games and menus.
@@ -306,6 +312,11 @@ Other
 - The log file is now aae_log.txt (was systemlog.txt).
 - Frontends such as Yamfe get MAME-style exit codes and a one-line reason
   on stderr when a game cannot start.
+- The game on the command line can be the path of its ROM set, as RetroBat
+  and other EmulationStation frontends pass it
+  (aae "D:\RetroBat\roms\aae\asteroid.zip"). The ROMs still come from
+  mame_rom_path and the roms folder, so point mame_rom_path at the
+  frontend's ROM folder.
 
 For developers
 - Setting the environment variable AAE_TIMING_PROBE to a file name writes a

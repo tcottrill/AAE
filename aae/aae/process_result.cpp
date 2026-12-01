@@ -450,10 +450,41 @@ void procres_reset_for_test()
 // Command line helpers
 // ---------------------------------------------------------------------------
 
+// A ROM set file named on the command line: ends in .zip or .7z.
+static bool ends_with_romset_ext(const char* s)
+{
+	const size_t n = strlen(s);
+	return (n >= 4 && ieq(s + n - 4, ".zip")) || (n >= 3 && ieq(s + n - 3, ".7z"));
+}
+
+bool aae_token_is_rom_path(const char* tok)
+{
+	if (!tok || !tok[0] || tok[0] == '-') return false;
+	if (ends_with_romset_ext(tok)) return true;
+	// A Unix path (/home/deck/roms/asteroid): a leading slash plus another
+	// one. A lone "/x" stays a Windows-style option.
+	return tok[0] == '/' && strchr(tok + 1, '/') != nullptr;
+}
+
+std::string aae_game_name_from_arg(const char* arg)
+{
+	if (!arg) return std::string();
+	const char* base = arg;
+	for (const char* p = arg; *p; ++p)
+		if (*p == '/' || *p == '\\') base = p + 1;
+	std::string name(base);
+	if (ends_with_romset_ext(name.c_str()))
+		name.erase(name.size() - (ieq(name.c_str() + name.size() - 3, ".7z") ? 3 : 4));
+	for (char& c : name)
+		if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+	return name;
+}
+
 bool aae_wavwrite_value_follows(const char* next)
 {
 	if (!next || !next[0] || next[0] == '-') return false;
 	if (ends_with_wav(next)) return true;
+	if (ends_with_romset_ext(next)) return false;   // the game's ROM set, not a capture file
 	return strchr(next, '/') != nullptr || strchr(next, '\\') != nullptr;
 }
 
@@ -487,7 +518,7 @@ int aae_find_game_arg(int argc, char** argv)
 		const char* tok = argv[i];
 		if (!tok || !tok[0]) continue;
 
-		if (tok[0] == '-' || tok[0] == '/')
+		if ((tok[0] == '-' || tok[0] == '/') && !aae_token_is_rom_path(tok))
 		{
 			i += aae_option_value_count(argc, argv, i);
 			continue;

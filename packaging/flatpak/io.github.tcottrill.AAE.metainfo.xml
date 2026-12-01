@@ -45,6 +45,40 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.50" date="2026-12-01">
+      <description>
+        <p>Two new frontends, WHEEL and DECK, with video and snapshot
+        previews, favorites, recently played games and MAME history.xml
+        details, and a redesigned settings menu in six tabs that works from a
+        stick and two buttons.</p>
+        <p>Experimental HDR10 output under Vulkan, with the brightest beams
+        expanded to the display's peak.</p>
+        <p>Input rebuilt: every controller in SDL's gamepad database is
+        recognized, sticks are properly analog with per-device dead zone and
+        calibration, and Star Wars, The Empire Strikes Back and Red Baron
+        center the stick automatically.</p>
+        <p>The Sega G-80 speech board and Universal Sound Board are emulated,
+        half of all drivers were reworked from the board clocks, every game's
+        volume was rebalanced, and Galkon, Attack Vektor and Major Havoc: The
+        Promised End 1.04 are new.</p>
+      </description>
+    </release>
+    <release version="2.10" date="2026-11-07">
+      <description>
+        <p>A native PipeWire sound engine with automatic speaker detection and
+        surround output, and native Wayland video with Vulkan or OpenGL.</p>
+        <p>New sound settings: output mode (stereo, 5.1 surround, or soundbar
+        widening for HDMI) and an audio filter (Off, Light, Warm) to smooth
+        harsh highs.</p>
+        <p>Vector bezels and backdrops keep their original aspect ratio, with
+        new and updated artwork for Tail Gunner, RipOff, War of the Worlds,
+        Demon, Armor Attack, Star Castle and Tac/Scan, and a choice of MAME or
+        VECSIM DVG engine.</p>
+        <p>Also in this release: Asteroids bootleg fixes, DIP switch
+        corrections, and more reliable controller input on Linux.</p>
+      </description>
+    </release>
+
     <release version="2.00" date="2026-10-04">
       <description>
         <p>A new cycle-accurate POKEY sound core, built from the chip's VHDL,

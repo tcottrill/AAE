@@ -453,8 +453,9 @@ struct GuiInputState {
 	bool nextItem;
 	bool prevLetter;
 	bool nextLetter;
-	bool filter;      // Button 2: next list (all / favourites / recently played)
+	bool filter;      // Button 2: next list (WHEEL) / next tab (DECK); unused in CLASSIC
 	bool favorite;    // Button 3: mark or unmark the selected game
+	int  dialExtra;   // spinner: rows past the first this frame (+ = down)
 };
 
 static GuiInputState s_in = {};
@@ -727,17 +728,6 @@ static void drawGameList()
 	const GameNode* sel = fe::selected();
 	if (!sel) { VF.End(); return; }
 
-	// Button 2 steps through the lists. When the list is not ALL GAMES, say
-	// which one it is and how many games it holds: FAVORITES or RECENTLY
-	// PLAYED with one game in it otherwise looks like a broken list.
-	if (fe::filter() != fe::FILTER_ALL)
-	{
-		char listLine[96];
-		snprintf(listLine, sizeof(listLine), "%s   %d   -   BUTTON 2 FOR NEXT LIST",
-			fe::filter_name(), fe::count());
-		VF.PrintCentered(kTitleY - 40, RGB_YELLOW, 1.5f, listLine);
-	}
-
 	// Draw filled highlight bar behind the selected title
 	VF.DrawQuad((float)(kScreenW / 2), (float)kSelectedY + kSelBarYOffset,
 		kSelBarWidth, kSelBarHeight, kSelBarColor);
@@ -820,6 +810,16 @@ static void pollInput()
 	s_in.prevLetter = KeyFlip(JOY_INPUT_LEFT, logicPrevLetter);
 	s_in.nextLetter = KeyFlip(JOY_INPUT_RIGHT, logicNextLetter);
 
+	// The spinner (P1 mouse X) scrolls the list too, right = down. Buttons
+	// stay as they are here: Button 1 starts the game.
+	// The first row of a turn goes through prevItem / nextItem so it gets the
+	// same click and ship tilt as the stick; a fast turn's other rows are
+	// dialExtra.
+	static int s_listDial = 0;
+	const int steps = input_ui_dial_steps(&s_listDial);
+	if (steps > 0 && !s_in.nextItem) { s_in.nextItem = true; s_in.dialExtra = steps - 1; }
+	if (steps < 0 && !s_in.prevItem) { s_in.prevItem = true; s_in.dialExtra = steps + 1; }
+
 	// Start Game
 	s_in.start = ((in0 & 0x01) != 0) || mouseb[1];
 
@@ -862,6 +862,7 @@ static void processLogic()
 
 	if (s_in.prevItem)   fe::move(-1);
 	if (s_in.nextItem)   fe::move(1);
+	if (s_in.dialExtra)  fe::move(s_in.dialExtra);
 
 	// DECK: the same controls as the other styles. Button 2 steps to the next
 	// tab (it is "next list" everywhere else too), left and right jump by
@@ -891,13 +892,20 @@ static void processLogic()
 	if (s_in.prevLetter) fe::jump_letter(-1);
 	if (s_in.nextLetter) fe::jump_letter(1);
 
-	// Button 2 steps through ALL GAMES / FAVORITES / RECENTLY PLAYED;
-	// button 3 marks or unmarks the selected game as a favourite.
-	if (s_in.filter && !s_shot.active)
+	// WHEEL: button 2 steps through ALL GAMES / FAVORITES / RECENTLY PLAYED.
+	// CLASSIC has no list switching and always shows every game.
+	if (config.gui_style == fe::STYLE_WHEEL)
 	{
-		fe::cycle_filter();
-		sample_start(2, 2, 0);
+		if (s_in.filter && !s_shot.active)
+		{
+			fe::cycle_filter();
+			sample_start(2, 2, 0);
+		}
 	}
+	else
+		fe::show_all_games();
+
+	// Button 3 marks or unmarks the selected game as a favorite.
 	if (s_in.favorite && !s_shot.active)
 	{
 		if (const GameNode* g = fe::selected())

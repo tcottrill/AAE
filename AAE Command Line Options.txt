@@ -150,6 +150,12 @@
                        notices go to stderr instead. A game name on the
                        command line turns this on too.
 
+  The game can also be given as the path of its ROM set, the way frontends
+  such as RetroBat pass it:  aae "D:\RetroBat\roms\aae\asteroid.zip"
+  AAE uses the name in the path (asteroid) and still loads the ROMs from
+  mame_rom_path and its roms folder, so point mame_rom_path at the
+  frontend's ROM folder.
+
   Exit codes (MAME meanings): 0 OK, 2 required ROM files missing or
   unusable, 3 other fatal error, 4 window/graphics/input initialization
   failed, 5 unknown game, 6 invalid configuration or option value.

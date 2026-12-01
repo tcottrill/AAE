@@ -1,142 +1,10 @@
 AAE Game List
 Name            Description
 ----            -----------
-yiear           Yie Ar Kung-Fu (set 1)
-xevious         Xevious (Namco)
-warlords        Warlords
-depthch         Depth Charge
-topgunnr        Top Gunner
-tempestm        Tempest Multigame (1999 Clay Cowgill)
-tempest         Tempest (Revision 3)
-tempest3        Tempest (Revision 2B)
-tempest2        Tempest (Revision 2A)
-tempest1        Tempest (Revision 1)
-temptube        Tempest Tubes
 aliensv         Aliens (Tempest Alpha)
-vbrakout        Vector Breakout (1999 Clay Cowgill)
-vortex          Vortex (Tempest Beta)
-superpac        Super Pac-Man
-superpcm        Super Pac-Man (Midway)
-pacnpal         Pac & Pal
-pacnpal2        Pac & Pal (set 2)
-pacnchmp        Pac-Man & Chomp Chomp
-starwars        Star Wars (Revision 2)
-starwars1       Star Wars (Revision 1)
-esb             Star Wars: Empire Strike Back
-tomcat          TomCat (Star Wars hardware, prototype)
-zektor          Zektor
-tacscan         Tac/Scan
-startrek        Star Trek
-spacfury        Space Fury (Revision C)
-spacfura        Space Fury (Revision A)
-spacfurb        Space Fury (Revision B)
-elim2           Eliminator (2 Player Set 1)
-elim2a          Eliminator (2 Player Set 2A)
-elim2c          Eliminator (2 Player Set 2C)
-elim4           Eliminator (4 Player)
-elim4p          Eliminator (4 Player Prototype)
-rallyx          Rally-X
-quantum1        Quantum (Revision 1)
-quantum         Quantum (Revision 2)
-quantump        Quantum (Prototype)
-phoenix         Phoenix (Amstar)
-pleiads         Pleiads (Tehkan)
-pacman          Pacman
-mspacman        Ms. Pac-Man
-pacplus         Pacman Plus
-multi15         Multipac (v1.5)
-puckman         PuckMan (Japan set 1)
-crush           Crush Roller (Kural Samno)
-maketrax        Make Trax
-eyes            Eyes (Digitrex Techstar)
-ponpoko         Ponpoko
-superabc        Pacman Super ABC
-omegrace        Omega Race
-deltrace        Delta Race (Omega Race Bootleg)
-missile         Missile Command
-milliped        Millipede
-mappy           Mappy (US)
-mappyjp         Mappy (Japan)
-digdug2         Dig Dug 2
-motos           Motos
-todruaga        Tower of Druaga
-llander         Lunar Lander
-llander1        Lunar Lander (Revision 1)
-jrpacman        Jr. Pac-Man
-invaders        Space Invaders
-invaddlx        Space Invaders Deluxe
-clowns          Clowns
-clowns1         Clowns Revision 1
-boothill        Boot Hill
-galaxian        Galaxian (Midway)
-galaga          Galaga
-digdug          Dig Dug
-circus          Circus
-robotbwl        Robot Bowl
-crash           Crash
-ripcord         Rip Cord
-solarq          Solar Quest
-starcas         Star Castle
-ripoff          RipOff
-armora          Armor Attack
-barrier         Barrier
-sundance        Sundance
-warrior         Warrior
-tailg           TailGunner
-starhawk        StarHawk
-spacewar        SpaceWar
-speedfrk        Speed Freak
-demon           Demon
-boxingb         Boxing Bugs
-wotw            War of the Worlds (B&W)
-wotwc           War of the Worlds (Color)
-qb3             QB-3 (prototype)
-gyruss          Gyruss (Konami)
-dkong           Donkey Kong (US)
-dkongjr         Donkey Kong Junior (US)
-breakout        Breakout
-pong            Pong
-mhavoc          Major Havoc (Revision 3)
-mhavoc2         Major Havoc (Revision 2)
-mhavocrv        Major Havoc (Return To VAX - Mod by Jeff Askey)
-mhavocpe        Major Havoc (The Promised End 1.01 adpcm)
-mhavocp         Major Havoc (Prototype)
 alphaone        Alpha One (Major Havoc Prototype - 3 Lives)
 alphaonea       Alpha One (Major Havoc Prototype - 5 Lives)
-gaplus          gaplus (US)
-robotron        Robotron: 2084 (Solid Blue label)
-joust           Joust (White/Green label)
-stargate        Stargate
-bubbles         Bubbles
-splat           Splat!
-defender        Defender (Red label)
-sinistar        Sinistar (revision 3)
-frogger         Frogger (Konami)
-foodf           Food Fight (Atari)
-centiped        Centipede V4 1 Player
-centiped3       Centipede V3 2 Player
-cchasm          Cosmic Chasm (set 2)
-cchasm1         Cosmic Chasm (set 1)
-bzone           Battlezone (Revision 2)
-bzonea          Battlezone (Revision 1)
-bzonec          Battlezone Cocktail
-bzonep          Battlezone Plus (Clay Cowgill)
-redbaron        Red Baron (Revision 2)
-redbarona       Red Baron (Revision 1)
-bradley         Bradley Trainer
-spacduel        Space Duel
-spacduel0       Space Duel (prototype)
-spacduel1       Space Duel Revision 1
-bwidow          Black Widow
-gravitar        Gravitar (Revision 3)
-gravitar2       Gravitar (Revision 2)
-gravp           Gravitar (Prototype)
-lunarbat        Lunar Battle (Prototype, Late)
-lunarba1        Lunar Battle (Prototype, Early)
-bosco           Bosconian
-aztarac         Aztarac
-spacezap        Space Zap
-meteorts        Meteorites (Asteroids Bootleg)
+armora          Armor Attack
 asterock        Asterock (Asteroids Bootleg)
 asteroidb       Asteroids (Bootleg on Lunar Lander Hardware)
 asteroid1       Asteroids (Revision 1)
@@ -144,5 +12,156 @@ asteroid        Asteroids (Revision 2)
 astdelux1       Asteroids Deluxe (Revision 1)
 astdelux2       Asteroids Deluxe (Revision 2)
 astdelux        Asteroids Deluxe (Revision 3)
+astdelbz11b     Asteroids Deluxe Multigame (Braze v1.1B)
+astbz11b        Asteroids Multigame (Braze v1.1B)
+atvector        Attack Vektor (Jeff Mathews Homebrew)
+aztarac         Aztarac
+barrier         Barrier
+bzonea          Battlezone (Revision 1)
+bzone           Battlezone (Revision 2)
+bzonec          Battlezone Cocktail
+bzonep          Battlezone Plus (Clay Cowgill)
+bwidow          Black Widow
+boothill        Boot Hill
+bosco           Bosconian
+boxingb         Boxing Bugs
+bradley         Bradley Trainer
+breakout        Breakout
+bubbles         Bubbles
+centiped3       Centipede V3 2 Player
+centiped        Centipede V4 1 Player
+circus          Circus
+clowns          Clowns
+clowns1         Clowns Revision 1
+cchasm1         Cosmic Chasm (set 1)
+cchasm          Cosmic Chasm (set 2)
+crash           Crash
+crush           Crush Roller (Kural Samno)
+defender        Defender (Red label)
+deltrace        Delta Race (Omega Race Bootleg)
+demon           Demon
+depthch         Depth Charge
+digdug          Dig Dug
+digdug2         Dig Dug 2
+dkong           Donkey Kong (US)
+dkongjr         Donkey Kong Junior (US)
+elim2           Eliminator (2 Player Set 1)
+elim2a          Eliminator (2 Player Set 2A)
+elim2c          Eliminator (2 Player Set 2C)
+elim4p          Eliminator (4 Player Prototype)
+elim4           Eliminator (4 Player)
+eyes            Eyes (Digitrex Techstar)
+foodf           Food Fight (Atari)
+frogger         Frogger (Konami)
+galaga          Galaga
+galaxian        Galaxian (Midway)
+galkon          Galkon (Jeff Mathews Homebrew)
+gaplus          gaplus (US)
+gravp           Gravitar (Prototype)
+gravitar2       Gravitar (Revision 2)
+gravitar        Gravitar (Revision 3)
+gyruss          Gyruss (Konami)
+joust           Joust (White/Green label)
+jrpacman        Jr. Pac-Man
+lunarba1        Lunar Battle (Prototype, Early)
+lunarbat        Lunar Battle (Prototype, Late)
+llander         Lunar Lander
+llander1        Lunar Lander (Revision 1)
+mhavocp         Major Havoc (Prototype)
+mhavocrv        Major Havoc (Return To VAX - Mod by Jeff Askey)
+mhavoc2         Major Havoc (Revision 2)
+mhavoc          Major Havoc (Revision 3)
+mhavocpete      Major Havoc (The Promised End - Tournament 1.04 adpcm)
+mhavocpe101     Major Havoc (The Promised End 1.01 adpcm)
+mhavocpe        Major Havoc (The Promised End 1.04 adpcm)
+maketrax        Make Trax
+mappyjp         Mappy (Japan)
+mappy           Mappy (US)
+marioj          Mario Bros. (Japan, revision C)
+mario           Mario Bros. (US, revision F)
+meteorts        Meteorites (Asteroids Bootleg)
+milliped        Millipede
+missile         Missile Command
+mpatrol         Moon Patrol
+mpatrolw        Moon Patrol (Williams)
+motos           Motos
+mspacman        Ms. Pac-Man
+multi15         Multipac (v1.5)
+omegrace        Omega Race
+omegrace60      Omega Race (60 fps)
+pacnpal         Pac & Pal
+pacnpal2        Pac & Pal (set 2)
+pacnchmp        Pac-Man & Chomp Chomp
+pacman          Pacman
+pacplus         Pacman Plus
+superabc        Pacman Super ABC
+phoenix         Phoenix (Amstar)
+pleiads         Pleiads (Tehkan)
+pong            Pong
+ponpoko         Ponpoko
+puckman         PuckMan (Japan set 1)
+qb3             QB-3 (prototype)
+qix             Qix (Rev 2)
+qixb            Qix (set 2, larger roms)
+qixa            Qix (set 2, smaller roms)
+qixo            Qix (set 3, earlier)
+qix2            Qix II (Tournament)
+quantump        Quantum (Prototype)
+quantum1        Quantum (Revision 1)
+quantum         Quantum (Revision 2)
+rallyx          Rally-X
+redbarona       Red Baron (Revision 1)
+redbaron        Red Baron (Revision 2)
+ripcord         Rip Cord
+ripoff          RipOff
+robotbwl        Robot Bowl
+robotron        Robotron: 2084 (Solid Blue label)
+sinistar        Sinistar (revision 3)
+solarq          Solar Quest
+spacduel        Space Duel
+spacduel0       Space Duel (prototype)
+spacduel1       Space Duel Revision 1
+spacfura        Space Fury (Revision A)
+spacfurb        Space Fury (Revision B)
+spacfury        Space Fury (Revision C)
+invaders        Space Invaders
+invaddlx        Space Invaders Deluxe
+invmulti        Space Invaders Multigame (Braze M8.03D)
+invadpt2        Space Invaders Part II (Taito)
+spacezap        Space Zap
+spacewar        SpaceWar
+speedfrk        Speed Freak
+splat           Splat!
+starcas         Star Castle
+startrek        Star Trek
+starwars1       Star Wars (Revision 1)
+starwarso       Star Wars (Revision 1, older)
+starwars        Star Wars (Revision 2)
+esb             Star Wars: Empire Strike Back
+stargate        Stargate
+starhawk        StarHawk
+sundance        Sundance
+superpac        Super Pac-Man
+superpcm        Super Pac-Man (Midway)
+tacscan         Tac/Scan
+tailg           TailGunner
+tempest1        Tempest (Revision 1)
+tempest2        Tempest (Revision 2A)
+tempest3        Tempest (Revision 2B)
+tempest         Tempest (Revision 3)
+tempmg          Tempest Multigame (1999 Clay Cowgill)
+temptube        Tempest Tubes
+tomcat          TomCat (Star Wars hardware, prototype)
+topgunnr        Top Gunner
+todruaga        Tower of Druaga
+vbrakout        Vector Breakout (1999 Clay Cowgill)
+vortex          Vortex (Tempest Beta)
+wotw            War of the Worlds (B&W)
+wotwc           War of the Worlds (Color)
+warlords        Warlords
+warrior         Warrior
+xevious         Xevious (Namco)
+yiear           Yie Ar Kung-Fu (set 1)
+zektor          Zektor
 
-Total games: 143
+Total games: 162

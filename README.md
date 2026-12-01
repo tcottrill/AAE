@@ -22,8 +22,60 @@
   <img alt="Renderer" src="https://img.shields.io/badge/renderer-Vulkan%201.3%20%2F%20OpenGL%203.3-A41E22">
   <img alt="Build" src="https://img.shields.io/badge/build-VS%202022%20%7C%20CMake-5C2D91">
   <img alt="C++17" src="https://img.shields.io/badge/C%2B%2B-17-00599C">
-  <img alt="Games" src="https://img.shields.io/badge/games-135-44CC11">
+  <img alt="Games" src="https://img.shields.io/badge/games-162-44CC11">
 </p>
+
+<p align="center">
+  <img src="images/wheel_frontend.png" alt="The WHEEL frontend" width="49%">
+  <img src="images/deck_frontend.png" alt="The DECK frontend" width="49%">
+</p>
+<p align="center">
+  <img src="images/classic_frontend.png" alt="The CLASSIC frontend" width="49%">
+</p>
+
+## What's new in release 2.5
+
+The biggest update AAE has had. The full list is in
+[New This Release.txt](x64/Release/New%20This%20Release.txt).
+
+- **Experimental HDR.** Vector games can output HDR10 under Vulkan. On an HDR display the
+  brightest beams are pushed to the screen's peak brightness, so shots and explosions stand out
+  from the rest of the picture. Off by default; turn it on in the VIDEO tab.
+- **Two new frontends.** Next to the CLASSIC list there are now WHEEL and DECK styles, with
+  looping video or snapshot previews, favorites, recently played games, and year, maker and
+  history from MAME's history.xml. Snapshots ship with every package; the preview videos are an
+  optional download on the release page (about 145 MB), unpacked into `frontend/videos`.
+- **A new settings menu.** Redesigned from scratch as six tabs: QUICK, VIDEO, VECTOR, SOUND,
+  INPUT and GAME. It works from a stick and two buttons, and when you change a beam or glow
+  setting the menu folds away so you tune against the live game. Cabinets without a keyboard
+  can open it, pause and exit from Start 1.
+- **Input, rebuilt.** Every controller in SDL's gamepad database is recognized and mapped.
+  Gamepad sticks are properly analog, each device has its own dead zone, calibration and live
+  readout, analog sticks act as 4-way sticks in 4-way games, and Tempest can run a spinner 1:1.
+  **AAE does not use SDL or any other third-party framework for input, rendering or audio**:
+  only SDL's controller mapping data is used.
+- **Automatic joystick centering in Star Wars, The Empire Strikes Back and Red Baron**, a
+  much-requested feature that MAME does not have: a centered stick stays centered from the
+  first frame, with no drift and no need to swing the stick to its limits first.
+- **Sega G-80 vector games overhauled.** The speech board (Space Fury, Zektor, Star Trek) and
+  the Universal Sound Board (Tac/Scan, Star Trek) are now emulated instead of played from
+  samples, and the CPU runs at the board's real speed. **These romsets now need the speech
+  ROMs, as current MAME sets do.**
+- **Driver cleanup.** Half of all drivers were reworked: CPU and sound clocks taken from the
+  board crystals, controls and DIP switches checked against current MAME, and every game's
+  volume rebalanced. The Atari vector boards get a new DISPLAY SYNC choice (locked to 60 Hz, or
+  true board speed).
+- **New games.** Galkon and Attack Vektor, two Sega G-80 homebrew games by Jeff Mathews (both
+  also need `startrek.zip`), and Major Havoc: The Promised End 1.04 with its Tournament edition.
+
+<p align="center">
+  <img src="images/settings_menu.png" alt="The new settings menu, over a running game" width="70%">
+</p>
+
+> **Before you play:** the volume sliders follow a new curve, so set yours again. The log file
+> is now `aae_log.txt`.
+
+---
 
 **10/3/2026 — Braze Multigame support.** Added support for the Braze Technologies Multigame ROM sets (Asteroids, Asteroids Deluxe and Lunar Lander in one package). Braze Technologies has stopped selling this hardware, but the ROM images remain the property of their respective owners. To respect those rights, the next release will **not** include any code to decode, decrypt or otherwise de-obfuscate the Multigame ROM images. Support is limited to running images that have already been prepared by their owner. No ROMs are distributed with AAE.
 
@@ -72,18 +124,15 @@ here is mine now" has been the entire journey.
 AAE has been built with a focus on running either in a dedicated arcade cabinet, or on the couch with
 a large flatscreen and an Xbox or Playstation controller.
 
-<p align="center">
-  <img src="images/menu.png" alt="The AAE vector front-end" width="70%">
-</p>
+## Earlier in 2026
 
-## What's new in this release
-
-**AAE now runs on Linux.** The emulation core was split out from the video, input and sound
+**AAE runs on Linux.** The emulation core was split out from the video, input and sound
 engines, and complete new Linux back-ends were written for all three — **no SDL anywhere**. That gets
 AAE onto SteamOS and the Raspberry Pi, with a longer-term target of driving a real vector monitor
-from a Teensy or Pi.
+from a Teensy or Pi. Linux sound is a native PipeWire engine with ALSA as the fallback, and video
+has a native Wayland backend with X11 as the fallback.
 
-**Vulkan is now the default renderer.** The entire OpenGL pipeline was rewritten as Vulkan
+**Vulkan is the default renderer.** The entire OpenGL pipeline was rewritten as Vulkan
 equivalents, ported over from my own unreleased game engine. OpenGL 3.3 is still there and still
 fully supported — Vulkan is simply what starts by default, and AAE falls back to OpenGL 3.3 on its
 own if Vulkan won't initialize.
@@ -123,17 +172,27 @@ See [CHANGELOG.txt](CHANGELOG.txt) — the complete revival diary — for everyt
   a real CRT on a modern panel. Dual-filter pyramid by default, classic 8-pass blur optional.
 - 🎨 **CRT monitor simulation** — separate color and monochrome shader chains with shadow mask,
   convergence, halation and scanline controls, plus `.png` scanline overlays for the raster games.
+- ☀️ **Experimental HDR** — HDR10 output under Vulkan, with the brightest beams expanded to the
+  display's peak. Off by default.
 - 🎛️ **Live graphics tuning** — glow, line width, intensity and every monitor knob adjustable
-  from the in-game menus, per game.
+  from the in-game menus, per game. The menu folds down to a strip while you adjust, so you tune
+  against the game itself.
+- 🗃️ **Three frontends** — CLASSIC, WHEEL and DECK, with video and snapshot previews, favorites,
+  recently played games and MAME history.xml details.
 - 🕹️ **Vector-first accuracy** — vector hardware is the primary focus here and is the most
   carefully emulated.
-- 🎮 **Gamepads done properly** — Xbox, DualSense/DualShock 4, Steam Input virtual pads, menu and
-  GUI navigation, rumble, system button chords, and an on-screen controller guide.
+- 🎮 **Gamepads done properly** — every controller in SDL's gamepad database (Xbox,
+  DualSense/DualShock 4 and hundreds more), Steam Input virtual pads, true analog sticks,
+  per-device dead zone and calibration with a live readout, menu and GUI navigation, rumble,
+  system button chords, and an on-screen controller guide. No SDL library: only its mapping data.
 - 🖱️ **Multi-HID input** — per-device mice *and* keyboards with friendly names and path-stable
   assignments, routed per player. Built for multi-spinner and multi-trackball cabinets.
 - 💡 **Cabinet lamp output** — start-button and player lamps driven through the keyboard LEDs.
-- 🔊 **Custom multithreaded audio** — XAudio2 on Windows, a native ALSA back-end on Linux with an
-  optional PulseAudio path. High-quality resampling, no crackle, no leaks.
+- 🔊 **Custom multithreaded audio** — XAudio2 on Windows, a native PipeWire engine on Linux with
+  ALSA as the fallback. Stereo, 5.1 surround and soundbar output modes, selectable audio filters,
+  high-quality resampling, no crackle, no leaks.
+- 🗣️ **Emulated sound boards** — a cycle-accurate POKEY, and the Sega G-80 speech board and
+  Universal Sound Board emulated rather than played from samples.
 - 🖼️ **MAME-style `.lay` artwork** — bezels, overlays and scanlines for the raster games. Vector artwork
   is also rendered via a different system.
 - 🗂️ **C++ driver registry** — add or remove a game by adding or removing a single driver, no
@@ -143,7 +202,7 @@ See [CHANGELOG.txt](CHANGELOG.txt) — the complete revival diary — for everyt
   will eventually hang off.
 
 <p align="center">
-  <img src="images/graphics_menu.png" alt="Live graphics tuning menu" width="70%">
+  <img src="images/settings_menu.png" alt="Live graphics tuning from the QUICK tab of the settings menu" width="70%">
 </p>
 
 ## Platforms and renderers
@@ -181,10 +240,11 @@ revisions and a lot of concessions.
 
 ## Emulated games
 
-**Vector games are the whole reason AAE exists.** Atari and Cinematronics vector classics —
+**Vector games are the whole reason AAE exists.** Atari, Cinematronics and Sega vector classics —
 Asteroids & Asteroids Deluxe, Tempest, Major Havoc, Battlezone, Red Baron, Gravitar, Space Duel,
 Black Widow, Lunar Lander, Star Wars & The Empire Strikes Back, Aztarac, Cosmic Chasm, Star Castle,
-Rip Off, Armor Attack, Warrior, Omega Race, Solar Quest, War of the Worlds, and many more.
+Rip Off, Armor Attack, Warrior, Omega Race, Solar Quest, War of the Worlds, Space Fury, Zektor,
+Tac/Scan, Star Trek, Eliminator, and many more.
 
 ### …and a few non-vector games, just for fun
 
@@ -198,9 +258,8 @@ complete with current MAME `.lay` artwork.
   <img src="images/warlords.png" alt="Warlords — a non-vector game, just for fun" width="70%">
 </p>
 
-**135 romsets** are supported. The full current list is in
-[AAE All Games List.txt](x64/Release/AAE%20All%20Games%20List.txt), or browse it inside the app —
-the in-game menu lists everything AAE runs.
+**162 games** are supported. Browse them inside the app — the frontend lists everything AAE
+runs — or see [AAE All Games List.txt](x64/Release/AAE%20All%20Games%20List.txt).
 
 ## Building
 
@@ -219,10 +278,6 @@ v143 toolset) and the **XAudio2 redistributable** NuGet package
 
 Open **`aae.sln`**, choose **Release | x64**, and build. The executable is produced at
 `x64\Release\aae.exe`.
-
-> **Legacy build:** older revisions linked against **Allegro 4** — add the bundled allegro include,
-> lib, and dll files (see the project Include and Library folders). This dependency is being phased
-> out. See [Build Notes.txt](Build%20Notes.txt) and [Windows 7 build.txt](Windows%207%20build.txt).
 
 ### Linux
 
@@ -254,7 +309,7 @@ Then:
 cd x64/Release && ./aae asteroid
 ```
 
-If it won't start, the log says why — `x64/Release/systemlog.txt`.
+If it won't start, the log says why — `x64/Release/aae_log.txt`.
 
 ### SteamOS (Steam Deck / Steam Machine)
 
@@ -346,6 +401,8 @@ Three extra CMake targets, none of them built by default:
 | Force a renderer for one launch | `aae asteroid -renderer opengl` |
 | Release the mouse | **F9** (click to recapture) |
 | Controller guide | **Y** in the game list, or the CONTROLLER HELP menu entry |
+| Choose a frontend | FRONTEND STYLE in the menu: CLASSIC, WHEEL or DECK |
+| Turn on HDR | VIDEO tab of the menu (Vulkan, HDR display) |
 | Everything else | `aae.ini`, or the in-game menus |
 
 Cabinet lamp output needs a little help from the OS: on **Windows 11**, since the July 2026
@@ -357,6 +414,7 @@ at the top of this page. On **Linux** your user may need to be in the `input` gr
 - [AAE Command Line Options.txt](AAE%20Command%20Line%20Options.txt)
 - [AAE Configuration Options.txt](AAE%20Configuration%20Options.txt)
 - [AAE Controller Guide.txt](AAE%20Controller%20Guide.txt)
+- [New This Release.txt](x64/Release/New%20This%20Release.txt) — everything in release 2.5
 - [RENDERING_TUNING.md](RENDERING_TUNING.md) — the graphics knobs and what they do
 - [CHANGELOG.txt](CHANGELOG.txt) — the complete revival diary
 - [Build Notes.txt](Build%20Notes.txt) · [Windows 7 build.txt](Windows%207%20build.txt)
@@ -369,7 +427,7 @@ at the top of this page. On **Linux** your user may need to be in the `input` gr
 - **Aaron Giles** — the Cinematronics `ccpu` core: the one MAME CPU core kept on purpose, because
   it is a work of art.
 - **CPU & sound lineage** — John Butler's 6809 (since replaced by a clean-room core), the Musashi
-  68000 (wrapped, now being phased out for a clean-room 68000), Mike Chambers' 8080 (base for the
+  68000 (since replaced by a clean-room 68000), Mike Chambers' 8080 (base for the
   8085A core), and MAME sound references for the AY-3-8910, POKEY, and TMS36xx.
 - **Clay Cowgill** — homebrew vector games (Tempest Tubes, Battlezone Plus, and more).
 - Recent work was assisted by **Claude Code, ChatGPT, and Gemini**.

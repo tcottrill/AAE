@@ -109,6 +109,8 @@ void video_loop(void)
 	if (emulator_is_gui_active())
 		frontend_overlay_draw();
 
+	menu_rumble_tick();   // every frame: a DEVICES "find this pad" rumble always ends
+
 	if (get_menu_status() && !controller_help_active())
 	{
 		do_the_menu();

@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 
 // Process exit codes (MAME src/emu/main.h). 1 (validity checks) and 7-9 (ROM
 // identification utilities) are deliberately unused by AAE.
@@ -112,6 +113,16 @@ int aae_option_value_count(int argc, char** argv, int i);
 // -height n, -monitor n, -monitorid id, plus the optional values of -debug and
 // -wavwrite) are skipped. Options compare case-insensitively.
 int aae_find_game_arg(int argc, char** argv);
+
+// True if the token is a path to a ROM set rather than a bare game name or an
+// option: it ends in .zip / .7z (any case), or it is a Unix path ("/" first
+// and another "/" after it). Frontends such as RetroBat pass the full path.
+bool aae_token_is_rom_path(const char* tok);
+
+// The game name a command line token stands for: the part after the last
+// '/' or '\', without a .zip / .7z ending, lower case.
+// "D:\Roms\AAE\Asteroid.zip" -> "asteroid"; "asteroid" -> "asteroid".
+std::string aae_game_name_from_arg(const char* arg);
 
 // True if `name` (e.g. "-frontend") appears as an argument, case-insensitively.
 bool aae_cmdline_has(int argc, char** argv, const char* name);

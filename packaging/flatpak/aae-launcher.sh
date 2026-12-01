@@ -4,7 +4,7 @@
 # Everything in AAE resolves relative to the executable's directory, which is
 # right for an unzip-and-run layout and impossible inside a Flatpak: /app is
 # READ-ONLY, and AAE writes hi/ (hiscores), cfg/ (per-game input config), nv/
-# (NVRAM), aae.ini and systemlog.txt at runtime.
+# (NVRAM), aae.ini and aae_log.txt at runtime.
 #
 # So this seeds a writable directory under $XDG_DATA_HOME and points
 # AAE_DATA_DIR at it (see exe_dir() in system/util/path_helper.cpp). The bulky
@@ -31,11 +31,55 @@ mkdir -p "$DATA_DIR"
 # "shaders/vk/<name>.spv" with plain relative fopen, which resolves against
 # the working directory - and we cd to $DATA_DIR below - so the link is what
 # makes renderer=vulkan (the default) find its pipelines at all.
-for d in shaders; do
+#
+# history/ (MAME history.xml) is only in a testing bundle. The frontend looks
+# for history/history.xml in the data directory when aae.ini sets no
+# history_path.
+# A link is only made where there is nothing, or an older link: a real folder
+# the user put here is left alone. A link whose bundle no longer has the
+# folder is removed.
+for d in shaders history; do
     if [ -d "$APP_DATA/$d" ]; then
-        ln -sfn "$APP_DATA/$d" "$DATA_DIR/$d"
+        if [ ! -e "$DATA_DIR/$d" ] || [ -L "$DATA_DIR/$d" ]; then
+            ln -sfn "$APP_DATA/$d" "$DATA_DIR/$d"
+        fi
+    else
+        find "$DATA_DIR" -maxdepth 1 -name "$d" -xtype l -delete 2>/dev/null || true
     fi
 done
+
+# frontend/ holds the WHEEL and DECK previews: snaps/ (one .png per game) and
+# videos/ (one .mp4 per game). The frontend looks for both in the data
+# directory when aae.ini sets no snap_path or video_path.
+#
+# A release ships the snapshots but NOT the videos - they are a separate,
+# optional download (about 145 MB). So frontend/ is a real folder here, not
+# one link to the whole shipped folder as it was until release 2.5:
+#   snaps/   links to the shipped snapshots
+#   videos/  links to the shipped videos when the bundle has any (a testing
+#            bundle), otherwise to ~/AAE/videos, in plain sight beside roms/
+#            and artwork/, which is where the optional videos zip is unpacked
+# Either one is left alone when the user has put a real folder in its place.
+FE="$DATA_DIR/frontend"
+if [ -d "$APP_DATA/frontend" ]; then
+    if [ -L "$FE" ]; then rm -f "$FE"; fi      # the old whole-folder link
+    mkdir -p "$FE"
+    if [ -d "$APP_DATA/frontend/snaps" ]; then
+        if [ ! -e "$FE/snaps" ] || [ -L "$FE/snaps" ]; then
+            ln -sfn "$APP_DATA/frontend/snaps" "$FE/snaps"
+        fi
+    fi
+    if [ ! -e "$FE/videos" ] || [ -L "$FE/videos" ]; then
+        if [ -n "$(ls -A "$APP_DATA/frontend/videos" 2>/dev/null)" ]; then
+            ln -sfn "$APP_DATA/frontend/videos" "$FE/videos"
+        else
+            mkdir -p "$HOME/AAE/videos"
+            ln -sfn "$HOME/AAE/videos" "$FE/videos"
+        fi
+    fi
+else
+    find "$DATA_DIR" -maxdepth 1 -name frontend -xtype l -delete 2>/dev/null || true
+fi
 
 # Drop the pleiads link an older bundle left here. The dangling-symlink sweep
 # below only runs inside roms/, artwork/ and samples/, so a link at the top of
@@ -139,6 +183,7 @@ AAE - roms and artwork
 
 Put additional rom sets in    roms/
 Put additional artwork in     artwork/
+Put preview videos in         videos/
 
 Both folders already hold links to the sets that shipped with AAE. Drop your
 own files in beside them; a file you add wins over a shipped one with the same
@@ -146,6 +191,10 @@ name, so this is also how you substitute a better dump or your own overlay.
 
 Roms are zip files named after the game, matching the names AAE lists in its
 game menu (asteroid.zip, bzone.zip, and so on).
+
+videos/ is for the frontend's preview clips, one <game name>.mp4 per game.
+They are an optional download: unpack the frontend videos zip from the AAE
+release page into it.
 
 This folder is deliberately outside the app's data directory: removing AAE
 with --delete-data clears settings, hiscores and NVRAM, and leaves everything
@@ -211,6 +260,21 @@ if [ -f "$DATA_DIR/aae.ini" ] && [ ! -f "$DATA_DIR/.migrated-speakers-0" ]; then
     touch "$DATA_DIR/.migrated-speakers-0"
 fi
 
+# One-time settings migration: the frontend's screen rectangle. video.ini and
+# video_vecsim.ini shipped [gui] full_bottom=1083 / full_top=6 until release
+# 2.5, which drew the frontend 5% taller than the window with its top cut off.
+# The frontend layouts are now made for the full screen (1024 / 0), so an
+# install seeded before then would show them too high. Only the exact old
+# values are changed, inside [gui] only, so a rectangle the user tuned is left
+# alone. (\r?) keeps a CRLF file CRLF. Done ONCE, recorded by a marker.
+if [ ! -f "$DATA_DIR/.migrated-gui-rect" ]; then
+    for f in video.ini video_vecsim.ini; do
+        [ -f "$DATA_DIR/$f" ] || continue
+        sed -i -E '/^\[gui\]/,/^\[/{s/^full_bottom=1083(\r?)$/full_bottom=1024\1/;s/^full_top=6(\r?)$/full_top=0\1/}' "$DATA_DIR/$f"
+    done
+    touch "$DATA_DIR/.migrated-gui-rect"
+fi
+
 # Shipped documentation, placed beside aae.ini - the settings reference is
 # not much use somewhere other than next to the settings file.
 #
@@ -227,11 +291,11 @@ export AAE_DATA_DIR="$DATA_DIR"
 # A short path to the log, in the user's home.
 #
 # The real one lives at
-#   ~/.var/app/io.github.tcottrill.AAE/data/aae/systemlog.txt
+#   ~/.var/app/io.github.tcottrill.AAE/data/aae/aae_log.txt
 # which is miserable to type on a machine where you are working directly at
 # the console rather than pasting. The symlink costs nothing and turns every
 # diagnostic request into "grep something ~/aae.log".
-ln -sfn "$DATA_DIR/systemlog.txt" "$HOME/aae.log" 2>/dev/null || true
+ln -sfn "$DATA_DIR/aae_log.txt" "$HOME/aae.log" 2>/dev/null || true
 
 # --diag prints the lines worth reporting and exits:
 #
@@ -252,7 +316,7 @@ if [ "$1" = "--install-steam-art" ]; then
 fi
 
 if [ "$1" = "--diag" ]; then
-    LOG="$DATA_DIR/systemlog.txt"
+    LOG="$DATA_DIR/aae_log.txt"
     if [ ! -f "$LOG" ]; then
         echo "no log yet at $LOG - run a game first"
         exit 1
@@ -274,13 +338,13 @@ fi
 # user has done the one step Steam reserves for them: Add to Steam.
 # Never allowed to delay or break the actual game start.
 #
-# Its own log, not systemlog.txt: AAE opens that itself moments later and
+# Its own log, not aae_log.txt: AAE opens that itself moments later and
 # would truncate these lines away. Overwritten each launch - only the latest
 # attempt is ever interesting.
 python3 /app/share/aae-steam/install_steam_art.py \
     > "$DATA_DIR/steam-art.log" 2>&1 || true
 
-# cd there too: Log::open("systemlog.txt") in linux_main.cpp is relative to the
+# cd there too: Log::open("aae_log.txt") in linux_main.cpp is relative to the
 # working directory, not to AAE_DATA_DIR, so without this the log write fails
 # silently in a read-only cwd.
 cd "$DATA_DIR"

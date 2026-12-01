@@ -437,6 +437,14 @@ void reset_custom_input_state(void); /* reset accelerating-repeat state on game 
 int  Check_Input(int index, int state);
 int  KeyFlip(int keynum, int state);
 
+// Spinner (Player 1's mouse X) as menu / game list rows: returns this frame's
+// whole steps (+ = spun right = down), keeps the remainder in *accum.
+int  input_ui_dial_steps(int* accum);
+
+// Check_Input slots for Button 1 / Button 2 as menu down / up.
+#define JOY_INPUT_MENU_B1 246
+#define JOY_INPUT_MENU_B2 247
+
 // KeyFlip slots for the menu's gamepad shoulder buttons (previous / next tab).
 #define JOY_INPUT_TAB_PREV 248
 #define JOY_INPUT_TAB_NEXT 249

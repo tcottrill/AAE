@@ -60,7 +60,12 @@ bool menu_live_strip_active();
 // pad's menu shortcuts (back, select, stick) to the menu then, or they would
 // abort the capture instead of being bound.
 bool menu_is_polling();
+// True while a mouse's own page is open: its live MOVEMENT row shows the
+// spinner, so the spinner must not also move the menu selection there.
+bool menu_mouse_page_open();
 void do_the_menu();
+// Call every frame, menu open or not: ends a DEVICES "find this pad" rumble when its time is up.
+void menu_rumble_tick();
 void change_menu_level(int dir);
 void change_menu_item(int dir);
 void select_menu_item();

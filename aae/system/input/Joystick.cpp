@@ -561,6 +561,15 @@ namespace xinput {
 		return XInputSetState(x_idx, &vibration) == ERROR_SUCCESS;
 	}
 
+	// True when joy[player] is a connected XInput pad. XInput cannot say whether
+	// a pad really has motors, so every XInput pad counts as able to rumble.
+	static bool has_rumble(int player)
+	{
+		if (player < 0 || player >= MAX_JOYSTICKS) return false;
+		const int x_idx = s_joy_to_xinput[player];
+		return x_idx >= 0 && x_idx < MAX_CONTROLLERS;
+	}
+
 	static bool init()
 	{
 		reset_state();
@@ -2261,10 +2270,23 @@ bool joystick_any_connected()
 
 bool joystick_set_rumble(int player, float left_motor_speed, float right_motor_speed)
 {
-	if (!_joystick_installed || s_active_driver != JoystickDriver::XInput)
+	// The hybrid driver (the default) polls its Xbox pads through XInput too, and
+	// s_joy_to_xinput is -1 for every joy[] that is not one, so set_rumble finds
+	// the pad or refuses. This check used to pass for the XInput-only driver
+	// alone, which left rumble dead under the hybrid driver.
+	if (!_joystick_installed ||
+	    (s_active_driver != JoystickDriver::XInput && s_active_driver != JoystickDriver::Hybrid))
 		return false;
 
 	return xinput::set_rumble(player, left_motor_speed, right_motor_speed);
+}
+
+bool joystick_has_rumble(int player)
+{
+	if (!_joystick_installed ||
+	    (s_active_driver != JoystickDriver::XInput && s_active_driver != JoystickDriver::Hybrid))
+		return false;
+	return xinput::has_rumble(player);
 }
 
 void joystick_stop_rumble(int player)

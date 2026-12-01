@@ -490,6 +490,10 @@ bool joystick_set_rumble(int player, float left_motor_speed, float right_motor_s
 // Stops all rumble on a specific player controller.
 void joystick_stop_rumble(int player);
 
+// True when joy[player] can be rumbled right now: an XInput pad on Windows; on
+// Linux a device that reports FF_RUMBLE and was opened for writing.
+bool joystick_has_rumble(int player);
+
 //------------------------------------------------------------------------------
 // Hotplug Callback Support
 //------------------------------------------------------------------------------

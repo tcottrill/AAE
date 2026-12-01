@@ -112,6 +112,10 @@ ARCADE STICKS AND ENCODERS
 
   If your encoder is in KEYBOARD mode, A.A.E. sees a keyboard, not a stick:
   use the keyboard keys (Tab opens the menu, P pauses, Esc backs out).
+  In the menu, the keys bound to P1 Button 1 and P1 Button 2 (Left Ctrl and
+  Left Alt by default) also move down and up a row, so a panel with only
+  left/right on its stick (the Asteroids layout) can still get around. They
+  do nothing while a row is waiting for a key to bind.
 
 SPINNERS, TRACKBALLS AND MICE
   These show up as mice. Section 10 covers them.
@@ -259,20 +263,23 @@ In the menu on a cabinet:
 This is the list you land on at startup. Three looks are available, chosen
 under QUICK > FRONTEND STYLE: CLASSIC, WHEEL (a curved rail with a detail
 pane) and DECK (a framed panel with tabs). The controls are the same in all
-three, apart from what button 2 steps through.
+three, apart from button 2: it steps through the lists in WHEEL and the tabs
+in DECK, and does nothing in CLASSIC, which always shows every game.
 
   Stick / D-pad UP or DOWN      Move through the list (repeats if held)
   Stick / D-pad LEFT or RIGHT   Jump to the previous / next letter group
                                 (one jump per push)
   A  (button 1)                 Launch the highlighted game
-  B  (button 2)                 Next list: ALL GAMES, FAVORITES, RECENTLY
-                                PLAYED (empty lists are skipped). In DECK it
-                                steps to the next tab instead (ALL GAMES,
-                                FAVORITES, RECENT, then the makers).
+  B  (button 2)                 WHEEL: next list, ALL GAMES, FAVORITES,
+                                RECENTLY PLAYED (empty lists are skipped).
+                                DECK: next tab (ALL GAMES, FAVORITES, RECENT,
+                                then the makers). CLASSIC: nothing.
   X  (button 3)                 Mark / unmark the game as a favorite
   Y  (button 4)                 Open the controller help screen
   LS + Start                    Open the menu
   LS + Back                     Exit A.A.E. (see section 11)
+  Spinner (player 1's mouse)    Turn right to move down the list, left to
+                                move up
 
 The letter jump is the fast way across a long list: flick left or right to
 hop from the A's to the B's to the C's, then use up/down to pick the title.
@@ -561,6 +568,13 @@ WITH A SPINNER, TRACKBALL OR MOUSE
 
 The mouse and the pad can be used together. You can reach every one of these
 screens from the pad.
+
+IN THE MENU AND THE GAME LIST
+  Player 1's spinner or mouse moves the highlight: turn right to go down,
+  left to go up, one row per small turn. It does not move the menu while a
+  row is waiting for a key or the spinner is being learned, or on a mouse's
+  own screen under DEVICES, where its movement is being shown. A desk mouse
+  moved sideways does the same.
 
 
 ------------------------------------------------------------------------------

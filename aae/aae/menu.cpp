@@ -251,6 +251,15 @@ struct MenuItem {
     // at the right edge as a link, after its value.
     bool opensPage = false;
 
+    // Optional: the row is drawn highlighted while this returns true (a DEVICES row while its
+    // controller is being pressed, so one pad among several can be found). Called once per
+    // draw of the row.
+    std::function<bool()> isLit;
+
+    // Optional: the row's label flashes while this returns true (a DEVICES row while its
+    // controller is being rumbled).
+    std::function<bool()> isFlashing;
+
     // A live display row (-- LIVE --, headings, locked rows): the cursor may stop on it so the list
     // scrolls, but it has no hint and ignores left/right and the buttons.
     bool readOnly = false;
@@ -521,6 +530,7 @@ public:
     void ChangeTab(int dir); // shoulder buttons, or Left/Right on the tab bar
 
     bool IsPolling() const  { return m_isPolling; }
+    bool MousePageOpen() const { return m_page == MenuID::MousePage; }
     void PollInput();
     // Per frame while the menu is open: rebuilds or leaves a DEVICES screen when a device is plugged in
     // or removed, or its FOR switch or the ADVANCED switch changed.
@@ -2157,9 +2167,64 @@ static std::string DeviceRowHint(const std::vector<int>& v) {
     return s;
 }
 
+// Find a controller among several: its DEVICES row lights while anything on it is pressed, and for
+// a moment after, so a quick tap is seen. Buttons (the triggers are among them once past their
+// threshold), the D-pad and the digital direction flags of every stick count; the flags are
+// already thresholded, so a stick that drifts or a trigger that rests off-centre lights nothing.
+// Read-only: it looks at joy[] as the menu already does and changes no input.
+static bool DevicePressedNow(int j) {
+    if (j < 0 || j >= num_joysticks || j >= MAX_JOYSTICKS) return false;
+    const JOYSTICK_INFO& d = joy[j];
+    for (int b = 0; b < d.num_buttons && b < MAX_JOYSTICK_BUTTONS; ++b)
+        if (d.button[b].b) return true;
+    if (d.is_gamepad && (d.dpad_x != 0 || d.dpad_y != 0)) return true;
+    for (int s = 0; s < d.num_sticks && s < MAX_JOYSTICK_STICKS; ++s)
+        for (int a = 0; a < d.stick[s].num_axis && a < MAX_JOYSTICK_AXIS; ++a)
+            if (d.stick[s].axis[a].d1 || d.stick[s].axis[a].d2) return true;
+    return false;
+}
+
+static bool DeviceRowLit(int j) {
+    static unsigned long long s_litUntilMs[MAX_JOYSTICKS] = {};
+    if (j < 0 || j >= MAX_JOYSTICKS) return false;
+    const unsigned long long now = (unsigned long long)MenuNowMs();
+    if (DevicePressedNow(j)) s_litUntilMs[j] = now + 400;
+    return now < s_litUntilMs[j];
+}
+
+// The other way round: rumble the controller whose row the cursor is on (left or right on the
+// row), and flash that row's name while its motors run. One controller at a time. The motors are
+// stopped by DeviceRumbleTick, which runs every frame whether or not the menu is open (see
+// menu_rumble_tick), so closing the menu mid-rumble cannot leave a pad running.
+static int    s_rumbleJoy = -1;
+static double s_rumbleUntilMs = 0.0;
+constexpr double kDeviceRumbleMs = 600.0;
+
+static void DeviceRumbleStop() {
+    if (s_rumbleJoy >= 0) joystick_stop_rumble(s_rumbleJoy);
+    s_rumbleJoy = -1;
+}
+
+static void DeviceRumbleStart(int j) {
+    if (!joystick_has_rumble(j)) return;
+    if (s_rumbleJoy >= 0 && s_rumbleJoy != j) DeviceRumbleStop();
+    if (joystick_set_rumble(j, 0.7f, 0.7f)) {
+        s_rumbleJoy = j;
+        s_rumbleUntilMs = MenuNowMs() + kDeviceRumbleMs;
+    }
+}
+
+static void DeviceRumbleTick() {
+    if (s_rumbleJoy < 0) return;
+    if (MenuNowMs() >= s_rumbleUntilMs || !joystick_is_connected(s_rumbleJoy)) DeviceRumbleStop();
+}
+
+static bool DeviceRumbling(int j) { return j >= 0 && j == s_rumbleJoy; }
+
 // DEVICES: one row per connected joystick and per mouse device (spinners and trackballs are mice):
 // the display name, the player using it, and ">>" to its screen. ADVANCED adds the per-type defaults
-// screens and 4-WAY GATE, under a heading, last.
+// screens and 4-WAY GATE, under a heading, last. A joystick's row lights while that joystick is
+// being pressed (DeviceRowLit); left or right on the row rumbles it (DeviceRumbleStart).
 void MenuManager::BuildDevicesMenu() {
     m_stickTestSig = DeviceSetSignature();
     m_mouseSig = MouseSetSignature();
@@ -2174,11 +2239,17 @@ void MenuManager::BuildDevicesMenu() {
         const char* nm = joystick_get_display_name(j);
         it.label = nm ? nm : "?";
         it.opensPage = true;
-        it.footerHint = DeviceRowHint(PlayersUsingJoy(j));
+        // The players using it are in the row's value; the hint says how to find a pad.
+        // Only a pad that can rumble offers it. The list is rebuilt when devices change.
+        const bool canRumble = joystick_has_rumble(j);
+        it.footerHint = canRumble ? "BTN1 OPENS   </> RUMBLE   OR PRESS THE PAD"
+                                  : "BTN1 OPENS  -  PRESS A PAD TO FIND IT";
+        it.isLit = [j]() { return DeviceLive(j) && DeviceRowLit(j); };
+        it.isFlashing = [j]() { return DeviceRumbling(j); };
         it.getValueDisplay = [j]() -> std::string {
             return DeviceLive(j) ? PlayerTags(PlayersUsingJoy(j)) : std::string();
         };
-        it.onAdjust = [](int) {};
+        it.onAdjust = [j](int) { if (DeviceLive(j)) DeviceRumbleStart(j); };
         it.hasLeft  = []() { return false; };
         it.hasRight = []() { return false; };
         it.onActivate = [this, j]() {
@@ -4900,12 +4971,24 @@ void MenuManager::DrawRows() {
         const MenuItem& it = m_items[i];
         const bool isSelected = (i == m_selectedIndex) && !m_focusTabs;
         const bool isOff = it.disabled();
-        const unsigned int color = isOff ? RGB_DISABLED : (isSelected ? COL_SEL : COL_TEXT);
+        // A lit row (its controller is being pressed) is drawn in the hint color with a frame
+        // just inside where the cursor goes, so it shows on the selected row too.
+        const bool isLit = !isOff && it.isLit && it.isLit();
+        // A flashing row (its controller is rumbling) swaps between the hint color and dim
+        // about four times a second.
+        const bool isFlashing = !isOff && it.isFlashing && it.isFlashing();
+        const bool flashOn = (((long long)(MenuNowMs() / 125.0)) & 1) == 0;
+        const unsigned int color = isOff ? RGB_DISABLED
+            : isFlashing ? (flashOn ? COL_HINT : COL_DIM)
+            : isLit ? COL_HINT
+            : (isSelected ? COL_SEL : COL_TEXT);
 
         // The cursor is an outline box, drawn the same on a greyed row, so it
         // can never be invisible.
         if (isSelected)
             MenuBox(CURSOR_L, y - 6.0f, CURSOR_R, y + 22.0f, isOff ? RGB_DISABLED : COL_CURSOR);
+        if (isLit)
+            MenuBox(CURSOR_L + 4.0f, y - 3.0f, CURSOR_R - 4.0f, y + 19.0f, COL_HINT);
 
         const bool wideLabel = it.wideIfNoValue && !isOff &&
             (!it.getValueDisplay || it.getValueDisplay().empty());
@@ -5962,9 +6045,15 @@ int  get_menu_level()         { return MenuManager::Instance().GetLevel();   }
 void set_menu_level_top()     { MenuManager::Instance().SetLevelTop();       }
 void menu_navigate_back()     { MenuManager::Instance().NavigateBack();      }
 bool menu_is_polling()        { return MenuManager::Instance().IsPolling();  }
+bool menu_mouse_page_open()   { return MenuManager::Instance().MousePageOpen(); }
 
 void menu_change_tab(int dir) { MenuManager::Instance().ChangeTab(dir); }
 bool menu_live_strip_active() { return MenuManager::Instance().StripActive(); }
+
+// Ends a find-this-pad rumble when its time is up. do_the_menu only runs while the menu is
+// showing, so this is called on its own, every frame, from the overlay stage (acommon.cpp):
+// closing the menu mid-rumble cannot leave a pad running.
+void menu_rumble_tick() { DeviceRumbleTick(); }
 
 void do_the_menu() {
     // Service a pending key/joy assignment first. Called every frame, capture

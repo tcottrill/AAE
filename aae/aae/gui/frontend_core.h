@@ -85,6 +85,7 @@ namespace fe {
 	Filter          filter();
 	const char*     filter_name();              // "ALL GAMES", "FAVORITES", "RECENTLY PLAYED"
 	void            cycle_filter();             // skips filters that would be empty
+	void            show_all_games();           // back to ALL GAMES, same game selected (not saved)
 
 	// ---- Tabs (the DECK style) ------------------------------------------
 	// The same filters laid out as a row of tabs: ALL GAMES, FAVORITES,

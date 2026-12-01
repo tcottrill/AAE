@@ -1419,6 +1419,25 @@ int Check_Input(int in, int state)
 
 	return out;
 }
+
+// Spinner (Player 1's mouse X) as up/down steps for the settings menu and the
+// game list. Reads this frame's counts that update_input_ports already
+// collected, so it takes nothing away from a game. accum carries the counts
+// left over between frames for the caller; turning back drops them so a
+// reversal answers at once. Positive = spun right.
+int input_ui_dial_steps(int* accum)
+{
+	const int kCountsPerRow = 24;   // a small turn per row, so rows are not skipped
+	const int dx = mouse_delta_x[0];
+	if ((dx > 0 && *accum < 0) || (dx < 0 && *accum > 0))
+		*accum = 0;
+	*accum += dx;
+	int steps = *accum / kCountsPerRow;
+	*accum -= steps * kCountsPerRow;
+	if (steps > 4)  steps = 4;      // a hard spin still moves only a few rows a frame
+	if (steps < -4) steps = -4;
+	return steps;
+}
 //////////////////////////////////////////////////////
 //END of Additions.                ///////////////////
 //////////////////////////////////////////////////////

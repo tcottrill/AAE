@@ -21,6 +21,7 @@
 #include <sstream>      // ostringstream (list_all_roms)
 #include <iomanip>      // hex, setw, setfill (list_all_roms)
 #include <algorithm>    // transform (to_lowercase)
+#include <cctype>       // tolower (list_all_games sort)
 #include <chrono>       // steady_clock (profiling)
 
 // ---------------------------------------------------------------------------
@@ -728,13 +729,33 @@ void list_all_games()
 	append_cstr("Name            Description\n");
 	append_cstr("----            -----------\n");
 
-	int listed = 0;
+	// The registry is in link order, which reads backwards. List the games
+	// alphabetically by description, ignoring case, the way the frontend does.
+	std::vector<const AAEDriver*> sorted;
+	sorted.reserve(game_count);
 	for (int g = 0; g < game_count; ++g)
 	{
 		const AAEDriver* d = reg[g];
 		// Skip null entries and the internal GUI driver.
 		if (!d || !d->name || !d->desc) continue;
 		if (std::strcmp(d->name, "gui") == 0) continue;
+		sorted.push_back(d);
+	}
+	std::sort(sorted.begin(), sorted.end(), [](const AAEDriver* a, const AAEDriver* b) {
+		const unsigned char* x = (const unsigned char*)a->desc;
+		const unsigned char* y = (const unsigned char*)b->desc;
+		for (; *x && *y; ++x, ++y)
+		{
+			const int cx = std::tolower(*x), cy = std::tolower(*y);
+			if (cx != cy) return cx < cy;
+		}
+		if (*x != *y) return *x == 0;                    // the shorter one first
+		return std::strcmp(a->name, b->name) < 0;        // same description: by set name
+		});
+
+	int listed = 0;
+	for (const AAEDriver* d : sorted)
+	{
 
 		// Left-pad the short name to 16 chars for a tidy column.
 		char namebuf[32];
@@ -1592,8 +1613,24 @@ void msg_loop(void)
 		if (tabPrev) menu_change_tab(-1);
 		if (tabNext) menu_change_tab(1);
 
-		if (osd_key_pressed_memory_repeat(OSD_KEY_UI_UP, 4) || joyUp)   change_menu_level(0);
-		if (osd_key_pressed_memory_repeat(OSD_KEY_UI_DOWN, 4) || joyDown) change_menu_level(1);
+		// Cabinets with only left/right on the stick (Asteroids layout): the
+		// keys bound to P1 Button 1 / Button 2 move down / up, with the same
+		// repeat as the stick, and the spinner (P1 mouse X) moves a row per
+		// small turn, right = down. Nothing else in the menu uses those keys.
+		// Not while a capture waits (the key is being bound) and not on a
+		// mouse's page, whose MOVEMENT row is showing the spinner.
+		const bool b1Down = Check_Input(JOY_INPUT_MENU_B1,
+			osd_key_pressed(input_type_key(IPT_BUTTON1 | IPF_PLAYER1))) != 0 && !padMenuBlocked;
+		const bool b2Up = Check_Input(JOY_INPUT_MENU_B2,
+			osd_key_pressed(input_type_key(IPT_BUTTON2 | IPF_PLAYER1))) != 0 && !padMenuBlocked;
+		static int s_menuDial = 0;
+		int dialSteps = input_ui_dial_steps(&s_menuDial);
+		if (padMenuBlocked || menu_mouse_page_open()) dialSteps = 0;
+
+		if (osd_key_pressed_memory_repeat(OSD_KEY_UI_UP, 4) || joyUp || b2Up)     change_menu_level(0);
+		if (osd_key_pressed_memory_repeat(OSD_KEY_UI_DOWN, 4) || joyDown || b1Down) change_menu_level(1);
+		for (; dialSteps > 0; --dialSteps) change_menu_level(1);
+		for (; dialSteps < 0; ++dialSteps) change_menu_level(0);
 
 		// LEFT/RIGHT: keyboard uses hold-to-ramp, joystick uses Check_Input ramp.
 		static int left_hold = 0, left_counter = 0;
@@ -1931,15 +1968,15 @@ void emulator_init(int argc, char** argv)
 	for (int i = 1; i < argc; ++i)
 	{
 		if (!argv[i]) continue;
-		if (argv[i][0] == '-' || argv[i][0] == '/')
+		if (i == gameArgIndex)
+		{
+			toLowerCase(argv[i]);
+		}
+		else if (argv[i][0] == '-' || argv[i][0] == '/')
 		{
 			const int valueTokens = aae_option_value_count(argc, argv, i);
 			toLowerCase(argv[i] + 1);   // skip the dash/slash prefix
 			i += valueTokens;           // leave the option's value untouched
-		}
-		else if (i == gameArgIndex)
-		{
-			toLowerCase(argv[i]);
 		}
 	}
 
@@ -1981,6 +2018,26 @@ void emulator_init(int argc, char** argv)
 				gamenum = i;
 				started_from_command_line = 1;
 				break;
+			}
+		}
+		// Not a game name as given: a frontend may pass the ROM set's path
+		// (D:\RetroBat\roms\aae\asteroid.zip). Try the name in it. The ROMs
+		// are still loaded from mame_rom_path / roms, not from that folder.
+		if (!started_from_command_line)
+		{
+			const std::string fromPath = aae_game_name_from_arg(gameArg);
+			if (!fromPath.empty() && fromPath != gameArg)
+			{
+				for (int i = 0; i < num_games; ++i)
+				{
+					if (reg[i] && reg[i]->name && fromPath == reg[i]->name)
+					{
+						gamenum = i;
+						started_from_command_line = 1;
+						LOG_INFO("Game argument is a path: using game '%s'", reg[i]->name);
+						break;
+					}
+				}
 			}
 		}
 		if (!started_from_command_line)

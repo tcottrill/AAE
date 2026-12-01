@@ -25,6 +25,7 @@
 
 #include "timer.h"
 #include <cstring>   // strcmp - Star Wars vs TomCat set check
+#include <cmath>     // powf - fuzz smoothing constants (GCC does not pull it in)
 
 #define MASTER_CLOCK (12096000)
 #define CLOCK_3KHZ  (MASTER_CLOCK / 4096)

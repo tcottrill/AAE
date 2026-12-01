@@ -704,6 +704,20 @@ namespace fe {
 		save_state();
 	}
 
+	void show_all_games()
+	{
+		if (s_filter == FILTER_ALL) return;
+
+		const std::string keep = selected() ? driver_name(selected()->gameNum) : "";
+		s_filter = FILTER_ALL;
+		rebuild_order();
+		s_cursor = 0;
+		s_scroll = 0.0f;
+		select_name(keep);      // stay on the same game
+		// Not saved: the list another style was showing comes back when the
+		// owner switches to it again.
+	}
+
 	bool is_favorite(int gameNum) { return contains(s_favs, driver_name(gameNum)); }
 
 	void toggle_favorite(int gameNum)

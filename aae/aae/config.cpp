@@ -424,10 +424,11 @@ void setup_config() {
     config.redbaron_pot_cal = get_config_int("main", "redbaron_pot_cal", 1);
     config.gui_vector_only = get_config_int("main", "gui_vector_only", 0);
     {
-        // Frontend style: "classic" (the original centred list) or "wheel".
-        // Values match fe::Style in gui/frontend_core.h; unknown text means
+        // Frontend style: "classic" (the original centered list), "wheel" or
+        // "deck". Values match fe::Style in gui/frontend_core.h. WHEEL is the
+        // default when the key is missing (release 2.5); unknown text means
         // classic.
-        const char* s = get_config_string("main", "gui_style", "classic");
+        const char* s = get_config_string("main", "gui_style", "wheel");
         config.gui_style = (s && aae_stricmp(s, "wheel") == 0) ? 1
                          : (s && aae_stricmp(s, "deck") == 0)  ? 2 : 0;
     }
