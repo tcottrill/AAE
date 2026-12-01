@@ -7,6 +7,8 @@ Highlights
   cabinet controls for machines with no keyboard.
 - Two new frontend styles, WHEEL and DECK, with video and snapshot
   previews, favorites, recent games and MAME history.xml details.
+- Quick Setup: on first start AAE offers to add your MAME ROM and artwork
+  folders, with a built-in folder browser (see Quick Setup below).
 - The Linux input system is overhauled: pad ordering, stable pad ids, Steam
   Input handling, device filters and timing diagnostics.
 - Every controller in SDL's gamepad database is supported, mapped the way
@@ -31,6 +33,22 @@ New games
   Star Trek hardware and also need startrek.zip in the roms folder.
 - Major Havoc - The Promised End 1.04: mhavocpe is now 1.04, and mhavocpete
   is the 1.04 Tournament edition. The earlier 1.01 is now mhavocpe101.
+
+Quick Setup
+- On first start, after the credit notice, AAE asks RUN QUICK SETUP? and
+  then whether to add your MAME ROM folder and your MAME artwork folder
+  (YES / SKIP). YES opens a folder browser that works from a keyboard, a
+  joystick, a gamepad or a spinner. Each folder is used in addition to
+  AAE's own roms and artwork folders, with no restart.
+- In the browser: button 1 or Enter opens a folder, button 2 or Esc goes
+  up, button 3 or Tab uses the current folder. CHANGE DRIVE (pad Y or the
+  Home key) goes straight to the drive list.
+- Skip both and AAE shows where to copy ROMs and artwork instead.
+- Run it again any time: QUICK SETUP in the QUICK menu tab, from the game
+  list. The choices are saved as mame_rom_path and mame_artwork_path in
+  aae.ini.
+- SteamOS (Flatpak): no folder questions; AAE shows the ~/AAE/roms and
+  ~/AAE/artwork folders to copy your files into.
 
 Sound
 - *NOTE* Space Fury, Zektor and Star Trek romsets must now include the speech
@@ -62,8 +80,9 @@ Frontend: two new styles
   frontend/videos and frontend/snaps beside aae.exe. Clips need the FFmpeg
   7.1 DLLs beside aae.exe; without them snapshots are shown. A game's own
   clip or snapshot comes first, then its parent set's.
-- Year, maker and description from MAME's history.xml (optional:
-  history/history.xml beside aae.exe, or aae.ini history_path).
+- Year, maker and description from MAME's history.xml, included in every
+  package (history/history.xml beside aae.exe; aae.ini history_path points
+  at another copy).
 - FRONTEND FILTER (vector only, or vector + black-and-white raster) and
   HIDE CLONES.
 
