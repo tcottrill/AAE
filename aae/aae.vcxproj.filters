@@ -105,6 +105,18 @@
     <ClCompile Include="aae\controller_help.cpp">
       <Filter>Source Files\aae</Filter>
     </ClCompile>
+    <ClCompile Include="aae\folder_list.cpp">
+      <Filter>Source Files\aae</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\folder_picker.cpp">
+      <Filter>Source Files\aae</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\setup_flow.cpp">
+      <Filter>Source Files\aae</Filter>
+    </ClCompile>
+    <ClCompile Include="aae\setup_wizard.cpp">
+      <Filter>Source Files\aae</Filter>
+    </ClCompile>
     <ClCompile Include="aae\vidhrdwr\osd_video.cpp">
       <Filter>Source Files\aae\vidhrdwr</Filter>
     </ClCompile>
@@ -363,6 +375,18 @@
       <Filter>Source Files\aae</Filter>
     </ClInclude>
     <ClInclude Include="aae\controller_help.h">
+      <Filter>Source Files\aae</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\folder_list.h">
+      <Filter>Source Files\aae</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\folder_picker.h">
+      <Filter>Source Files\aae</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\setup_flow.h">
+      <Filter>Source Files\aae</Filter>
+    </ClInclude>
+    <ClInclude Include="aae\setup_wizard.h">
       <Filter>Source Files\aae</Filter>
     </ClInclude>
     <ClInclude Include="aae\deftypes.h">

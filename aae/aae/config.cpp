@@ -20,6 +20,7 @@
 #include "aae_video_vk/hdr_math.h"
 #include "joy_shape_pass.h"
 #include "input_settings.h"
+#include "gui/frontend_core.h"   // fe::invalidate_files
 #include <cstring>
 #include <string>
 #include <cstdio>
@@ -538,6 +539,12 @@ void setup_config() {
     // First-run notice. Absent from the ini means "never shown", so a fresh
     // install (and anyone upgrading over an old aae.ini) sees it once.
     config.first_run = get_config_int("main", "first_run", 1);
+    // Quick setup walkthrough one-shot: 0 = not yet shown. first_run=1 always
+    // brings it back, whatever the ini says: the walkthrough is part of the
+    // first start. Otherwise an absent key means shown, so an existing install
+    // (first_run already 0) is left alone and reaches it from the QUICK tab.
+    // Setting it to 0 by hand shows it once.
+    config.quick_setup_shown = config.first_run ? 0 : get_config_int("main", "quick_setup_shown", 1);
     // Controller guide one-shot: 0 = not yet shown; set to 1 when dismissed.
     config.controller_help_shown = get_config_int("main", "controller_help_shown", 0);
 
@@ -1020,6 +1027,30 @@ void my_set_config_float(const char* section, const char* key, float val, int pa
 
 void my_set_config_string(const char* section, const char* key, const char* val, int path) {
     my_set_config_value(section, key, std::string(val), path);
+}
+
+// Sets the MAME ROM and/or artwork folder at run time (see config.h).
+void config_set_ext_paths(const char* romDir, const char* artDir)
+{
+    // config.exrompath / exartpath point into these, so they live as long as
+    // the program does. Assigning a new value never leaves a stale pointer:
+    // the pointer is refreshed right after each assignment.
+    static std::string s_romPath;
+    static std::string s_artPath;
+
+    if (romDir && romDir[0]) {
+        my_set_config_string("main", "mame_rom_path", romDir, 0);
+        s_romPath = romDir;
+        config.exrompath = &s_romPath[0];
+    }
+    if (artDir && artDir[0]) {
+        my_set_config_string("main", "mame_artwork_path", artDir, 0);
+        s_artPath = artDir;
+        config.exartpath = &s_artPath[0];
+    }
+    fe::invalidate_files();
+    LOG_INFO("MAME ROM path is now %s, artwork path is now %s",
+             config.exrompath ? config.exrompath : "", config.exartpath ? config.exartpath : "");
 }
 
 // aae.ini [input] cabinet_controls. Unknown or empty text means AUTO.

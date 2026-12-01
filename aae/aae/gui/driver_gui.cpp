@@ -50,6 +50,7 @@
 #include "driver_gui.h"
 #include "menu.h"
 #include "controller_help.h"
+#include "setup_wizard.h"
 #include "game_list.h"
 #include "frontend_core.h"    // fe:: the game list shared by every frontend style
 #include "frontend_wheel.h"   // the WHEEL style
@@ -400,7 +401,7 @@ void frontend_overlay_draw()
 	s_previewShowing = false;
 	const bool deck = (config.gui_style == fe::STYLE_DECK);
 	if ((config.gui_style != fe::STYLE_WHEEL && !deck) || s_quickLaunch >= 0) return;
-	if (controller_help_active() || first_run_notice_active()) return;
+	if (controller_help_active() || first_run_notice_active() || setup_wizard_active()) return;
 
 	// Each style has its own preview box.
 	const float boxCx = deck ? kDeckPreviewCx : kWheelPreviewCx;
@@ -775,7 +776,8 @@ static void pollInput()
 	s_in = {}; // Reset every frame
 
 	if (get_menu_status() != 0 || get_exit_confirm_status() != 0 ||
-		first_run_notice_active() != 0 || controller_help_active() != 0)
+		first_run_notice_active() != 0 || controller_help_active() != 0 ||
+		setup_wizard_active() != 0)
 	{
 		input_cooldown = 10;
 		return;
@@ -965,7 +967,8 @@ void run_gui()
 	// all -- the guide draws a full black backdrop and nothing may end up
 	// batched on top of it. Logic and input keep running unpaused (the
 	// pollInput gate arms the dismiss cooldown every frame).
-	const bool guideUp = controller_help_active() != 0;
+	// The Quick Setup walkthrough draws an opaque backdrop the same way.
+	const bool guideUp = controller_help_active() != 0 || setup_wizard_active() != 0;
 	if (!guideUp)
 		drawStars(s_stars, kNumStars);
 

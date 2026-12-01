@@ -774,9 +774,15 @@ namespace fe {
 		return driver_parent_archive(reg[gameNum]);
 	}
 
+	static std::unordered_map<int, GameFiles> s_cache;
+
+	void invalidate_files()
+	{
+		s_cache.clear();
+	}
+
 	const GameFiles& files(int gameNum)
 	{
-		static std::unordered_map<int, GameFiles> s_cache;
 		auto it = s_cache.find(gameNum);
 		if (it != s_cache.end()) return it->second;
 

@@ -19,6 +19,7 @@
 #include "aae_emulator.h"  // get_exit_confirm_status(), emulator_is_gui_active()
 #include "joystick.h"      // joy[], MAX_JOYSTICKS, is_gamepad
 #include "sys_log.h"
+#include "setup_wizard.h"  // setup_wizard_active(): the guide waits for Quick Setup
 
 namespace {
 
@@ -204,7 +205,7 @@ void do_the_controller_help()
 	// and never while the credit notice, the menu (incl. key-assign polling)
 	// or the exit-confirm dialog owns the screen.
 	if (!s_visible && !config.controller_help_shown &&
-	    !first_run_notice_active() && !get_menu_status() &&
+	    !first_run_notice_active() && !setup_wizard_active() && !get_menu_status() &&
 	    !get_exit_confirm_status() && AnyGamepadConnected())
 	{
 		controller_help_open();

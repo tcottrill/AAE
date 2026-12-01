@@ -275,6 +275,10 @@ set(AAE_COMMON_SOURCES
     aae/aae/acommon.cpp
     aae/aae/config.cpp
     aae/aae/controller_help.cpp
+    aae/aae/folder_list.cpp
+    aae/aae/folder_picker.cpp
+    aae/aae/setup_flow.cpp
+    aae/aae/setup_wizard.cpp
     aae/aae/fileio/mame_fileio.cpp
     aae/aae/fileio/texture_handler.cpp
     aae/aae/gui/driver_gui.cpp

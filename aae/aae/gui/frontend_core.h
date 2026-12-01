@@ -118,6 +118,9 @@ namespace fe {
 	//            (Star Castle) has artwork.
 	struct GameFiles { bool roms = false; bool artwork = false; };
 	const GameFiles& files(int gameNum);
+	// Forgets every cached GameFiles, so the next files() call looks on disk
+	// again. Called when the ROM or artwork folder changes at run time.
+	void invalidate_files();
 
 	// The driver's short name ("asteroid"; "" for a bad number) and its
 	// parent set's short name (nullptr for a parent or standalone set). Used

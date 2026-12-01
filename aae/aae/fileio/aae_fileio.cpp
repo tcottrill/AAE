@@ -203,7 +203,7 @@ static mz_uint find_file_by_crc(mz_zip_archive* zip, unsigned int crc)
 // and fills `outPath` if the zip exists.
 static bool resolve_rom_zip_path(const char* archname, std::string& outPath)
 {
-    outPath = get_config_string("main", "mame_rom_path", "roms");
+    outPath = (config.exrompath && config.exrompath[0]) ? config.exrompath : "roms";
     outPath.append("/").append(archname).append(".zip");
     if (file_exists(outPath)) return true;
 

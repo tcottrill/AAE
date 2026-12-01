@@ -14,6 +14,7 @@
 #include "opengl_renderer.h"
 #include "menu.h"
 #include "controller_help.h"
+#include "setup_wizard.h"
 #include "aae_emulator.h"   // emulator_is_gui_active
 #include "driver_gui.h"     // frontend_overlay_draw
 #include "iniFile.h"
@@ -115,6 +116,11 @@ void video_loop(void)
 	{
 		do_the_menu();
 	}
+
+	// Quick Setup walkthrough: auto-opens once over the game list after the
+	// first-run notice is gone, or from the QUICK tab. Before the controller
+	// guide, whose first-run trigger waits for it to finish.
+	do_the_setup_wizard();
 
 	// Controller guide: first-gamepad one-shot + on-demand help screen.
 	// Drawn before the first-run notice so the notice keeps top priority.

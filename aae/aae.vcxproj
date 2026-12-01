@@ -213,6 +213,10 @@
     <ClInclude Include="aae\acommon.h" />
     <ClInclude Include="aae\config.h" />
     <ClInclude Include="aae\controller_help.h" />
+    <ClInclude Include="aae\folder_list.h" />
+    <ClInclude Include="aae\folder_picker.h" />
+    <ClInclude Include="aae\setup_flow.h" />
+    <ClInclude Include="aae\setup_wizard.h" />
     <ClInclude Include="aae\deftypes.h" />
     <ClInclude Include="aae\driver_macros.h" />
     <ClInclude Include="aae\fileio\mame_fileio.h" />
@@ -306,6 +310,10 @@
     <ClCompile Include="aae\acommon.cpp" />
     <ClCompile Include="aae\config.cpp" />
     <ClCompile Include="aae\controller_help.cpp" />
+    <ClCompile Include="aae\folder_list.cpp" />
+    <ClCompile Include="aae\folder_picker.cpp" />
+    <ClCompile Include="aae\setup_flow.cpp" />
+    <ClCompile Include="aae\setup_wizard.cpp" />
     <ClCompile Include="aae\fileio\mame_fileio.cpp" />
     <ClCompile Include="aae\fileio\texture_handler.cpp" />
     <ClCompile Include="aae\gui\driver_gui.cpp" />

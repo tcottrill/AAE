@@ -1,5 +1,6 @@
 #include "menu.h"
 #include "controller_help.h"
+#include "setup_wizard.h"
 #include "joy_row_text.h"
 #include "sys_window.h"
 #include "aae_mame_driver.h"
@@ -3088,6 +3089,14 @@ void MenuManager::BuildQuickTab() {
         pz.hasRight = []() { return paused == 0; };
         pz.onActivate = []() {};
         m_items.push_back(pz);
+    }
+
+    // Quick Setup (the ROM and artwork folder walkthrough), game list only.
+    if (inGui) {
+        MenuItem qs = MenuItem::Link("QUICK SETUP",
+            []() { set_menu_status(0); setup_wizard_open(true); });
+        qs.isAction = true;
+        m_items.push_back(qs);
     }
 
     {

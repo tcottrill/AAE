@@ -282,6 +282,7 @@ typedef struct {
 	// or a game launched straight from the command line). Cleared to 0 in
 	// aae.ini the moment the user dismisses it, so it only ever shows once.
 	int first_run;
+	int quick_setup_shown;   // aae.ini [main] quick_setup_shown: 0 = first-start walkthrough not yet shown
 	// Controller guide one-shot: 0 = not yet shown; set to 1 when dismissed.
 	int controller_help_shown;
 	int flip_gui_controls;
@@ -425,6 +426,10 @@ void sanity_check_config();
 void my_set_config_int(const char* section, const char* key, int val, int path);
 void my_set_config_float(const char* section, const char* key, float val, int path);
 void my_set_config_string(const char* section, const char* key, const char* val, int path);
+// Sets the MAME ROM and/or artwork folder at run time: writes aae.ini, updates
+// config.exrompath / config.exartpath and forgets the frontend's cached file
+// lookups. nullptr (or "") leaves that folder alone.
+void config_set_ext_paths(const char* romDir, const char* artDir);
 
 // Parse a "W:H" aspect string ("4:3", "16:9"...). Returns w/h, or 0 for
 // "AUTO"/empty/unparsable (callers treat 0 as "no override").

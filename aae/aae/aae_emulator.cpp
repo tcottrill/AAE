@@ -56,6 +56,7 @@
 #include "gl_fbo.h"
 #include "menu.h"
 #include "controller_help.h"
+#include "setup_wizard.h"
 #include "mame_late_avgdvg.h"
 #include "os_input.h"
 #include "os_basic.h"
@@ -1318,6 +1319,10 @@ void msg_loop(void)
 
 	// The controller guide owns input the same way while it is up.
 	if (controller_help_active())
+		return;
+
+	// The Quick Setup walkthrough (and its folder picker) owns input too.
+	if (setup_wizard_active())
 		return;
 
 	// Joystick routes to the menu, pause and back that need no keyboard and
