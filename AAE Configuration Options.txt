@@ -490,6 +490,18 @@
 
   debug                 int       0         Debug mode (1 = on).
   debug_profile_code    int       0         Code profiling output (1 = on).
+  m68000_address_errors string    warn      What the 68000 games' CPU does
+                                            with a word or long access at an
+                                            odd address: off, warn or strict.
+                                            off = the access happens (as in
+                                            earlier versions), nothing logged.
+                                            warn = the access happens and the
+                                            first one per CPU is logged (later
+                                            ones at Debug level). strict = the
+                                            real chip: address error
+                                            exception, and a double fault
+                                            halts the CPU. Global; read when
+                                            the game starts.
 
 
 ================================================================================

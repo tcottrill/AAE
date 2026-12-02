@@ -120,6 +120,14 @@ int  show_fps = 0;
 // Per-game frame throttle flag. 1=throttle to game FPS, 0=run uncapped.
 static int throttle = 1;
 
+// Applies config.forcesync to the live renderer. Unthrottled always runs with
+// vsync off; throttled honors the setting (Vulkan rebuilds its swapchain, GL
+// sets the swap interval). Used by the throttle hotkey and the VSYNC menu item.
+void emulator_apply_vsync_setting()
+{
+	SetvSync(throttle && config.forcesync);
+}
+
 // True only after run_game() has fully initialized a game.
 // Used as the authoritative "is a game actually running?" flag.
 static bool game_loaded_sentinel = false;
@@ -1368,7 +1376,7 @@ void msg_loop(void)
 		// back on: FIFO paces to the display refresh and overrides the game's
 		// own fps (see the note at VK_Init in vulkan_renderer.cpp). Honor the
 		// user's setting instead and let FrameLimiter do the pacing.
-		SetvSync(throttle && config.forcesync);
+		emulator_apply_vsync_setting();
 	}
 
 	// F9 toggles mouse capture (pointer confine + cursor hide).

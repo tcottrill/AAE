@@ -364,6 +364,9 @@ int cpu_getppc()
 	case CPU_HD63701:
 		return m_cpu_6800[active_cpu]->get_ppc();
 		break;
+
+	case CPU_68000:
+		return (int)m_cpu_68000[active_cpu]->GetPPC();
 	}
 	return 0;
 }
@@ -407,8 +410,7 @@ int cpu_getpc()
 		break;
 
 	case CPU_68000:
-		LOG_INFO("PC:%08X\tSP:%08X\n", m_cpu_68000[active_cpu]->GetPC(), m_cpu_68000[active_cpu]->GetSP());
-		break;
+		return (int)m_cpu_68000[active_cpu]->GetPC();
 	}
 	return 0;
 }
@@ -761,8 +763,8 @@ int cpu_exec_now(int cpu, int cycles)
 //
 // Two things have to line up for a call here to actually shorten the
 // timeslice:
-//   1. The CORE has to know how to stop early. Only cpu_m6809 and cpu_m6800
-//      do today (see their request_yield() / exec()). Add a core by
+//   1. The CORE has to know how to stop early. Only cpu_m6809, cpu_m6800
+//      and cpu_m68000 do today (see their request_yield() / exec()). Add a core by
 //      giving it the same "flag checked after each step(), cleared at the
 //      top of exec()" pattern.
 //   2. The SCHEDULER has to notice. s_cpu_yield_pending[active_cpu] is set
@@ -802,9 +804,16 @@ void cpu_yield(void)
 		}
 		break;
 
+	case CPU_68000:
+		if (m_cpu_68000[active_cpu]) {
+			m_cpu_68000[active_cpu]->request_yield();
+			s_cpu_yield_pending[active_cpu] = true;
+		}
+		break;
+
 	default:
 		// Not implemented for CPU_MZ80, CPU_M6502, CPU_8080, CPU_8085,
-		// CPU_8039/CPU_8035, or CPU_68000: none of those cores has a yield-request hook, so this
+		// or CPU_8039/CPU_8035: none of those cores has a yield-request hook, so this
 		// is a harmless no-op for them -- the latch write itself still
 		// happens, only the "hand off to the other CPU right now" behavior
 		// is unavailable until a core gets the same treatment as cpu_m6809.
@@ -1242,6 +1251,14 @@ void init_cpu_config()
 		case CPU_68000:
 			LOG_INFO("Init 68000 %d called", i);
 			m_cpu_68000[i] = new cpu_m68000(C.memory_read, C.memory_write, C.read16, C.write16, i);
+			// aae.ini m68000_address_errors (config.h). A driver's own set_address_error_mode() from its
+			// post_cpu_init hook (runs after this loop) wins; init_game() runs before the cores exist.
+			m_cpu_68000[i]->set_address_error_mode(
+				config.m68000_address_errors == 0 ? cpu_m68000::AddressErrorMode::Off :
+				config.m68000_address_errors == 2 ? cpu_m68000::AddressErrorMode::Strict :
+				                                    cpu_m68000::AddressErrorMode::Warn);
+			// The constructor's reset ran in the default mode: redo it so an odd reset vector halts in strict.
+			if (config.m68000_address_errors == 2 && (m_cpu_68000[i]->GetPC() & 1)) m_cpu_68000[i]->reset();
 			break;
 
 		case CPU_MZ80:

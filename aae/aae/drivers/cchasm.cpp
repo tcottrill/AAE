@@ -617,7 +617,7 @@ MEM_END
 MEM_READ16(CchasmReadWord)
 MEM_ADDR16(0x000000, 0x00ffff, NULL, cchasm_program_rom)
 MEM_ADDR16(0x040000, 0x04000f, cchasm_6840_r16, NULL)
-//MEM_ADDR16(0x060000, 0x060001, cchasm_input_port_0_r16, NULL)
+MEM_ADDR16(0x060000, 0x060001, cchasm_input_port_0_r16, NULL)
 //MEM_ADDR16(0xf80000, 0xf800ff, cchasm_io_r16, NULL)
 MEM_ADDR16(0xffb000, 0xffffff, NULL, cchasm_main_ram)
 MEM_END

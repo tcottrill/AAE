@@ -37,6 +37,7 @@ void emulator_set_paused(int on);
 // for example to decide whether to save settings to aae.ini vs a game ini.
 // -----------------------------------------------------------------------------
 bool emulator_is_gui_active();
+void emulator_apply_vsync_setting();   // push config.forcesync to the renderer now
 
 // -----------------------------------------------------------------------------
 // emulator_exit_now

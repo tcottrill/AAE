@@ -759,7 +759,7 @@ namespace {
             return MenuItem::Scope::Global;
         if (group == MenuID::Video) {
             static const char* const kGlobal[] = {
-                "FULLSCREEN", "RENDERER", "RESOLUTION", "PRIORITY", "KB LEDS",
+                "FULLSCREEN", "RENDERER", "VSYNC", "RESOLUTION", "PRIORITY", "KB LEDS",
                 "FRONTEND STYLE", "FRONTEND FILTER", "HIDE CLONES" };
             for (const char* g : kGlobal)
                 if (label == g) return MenuItem::Scope::Global;
@@ -3337,6 +3337,26 @@ void MenuManager::BuildVideoMenu() {
         ds.hasLeft  = []() { return config.display_sync_pending == DISPLAY_SYNC_BOARD; };
         ds.hasRight = []() { return config.display_sync_pending == DISPLAY_SYNC_LOCK60; };
         m_items.push_back(ds);
+    }
+
+    // VSYNC: present frames in step with the monitor refresh. Applies at once
+    // (Vulkan rebuilds its swapchain, GL sets the swap interval) and is saved
+    // globally as [main] force_vsync. With it ON, playback follows the monitor
+    // refresh rather than a driver's own fps, so it suits 60 Hz games on a
+    // 60 Hz display; leave it OFF for games that must run at another rate.
+    {
+        MenuItem vs;
+        vs.label = "VSYNC";
+        vs.getValueDisplay = []() { return std::string(config.forcesync ? "ON" : "OFF"); };
+        vs.onAdjust = [](int dir) {
+            (void)dir;   // two states: either direction toggles
+            config.forcesync = config.forcesync ? 0 : 1;
+            emulator_apply_vsync_setting();
+        };
+        vs.onActivate = []() {};
+        vs.hasLeft  = []() { return config.forcesync != 0; };
+        vs.hasRight = []() { return config.forcesync == 0; };
+        m_items.push_back(vs);
     }
 
     // Resolution presets. Index 0 is AUTO (screenw/screenh = 0): the startup

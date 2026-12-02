@@ -804,9 +804,4 @@
       <Filter>sndhrdwr</Filter>
     </ClInclude>
   </ItemGroup>
-  <ItemGroup>
-    <None Include="aae\cpu_code\cpu_m68000_ops.inc">
-      <Filter>cpu_code</Filter>
-    </None>
-  </ItemGroup>
 </Project>

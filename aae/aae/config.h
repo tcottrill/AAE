@@ -229,6 +229,14 @@ typedef struct {
 	// command stream is byte-identical to a build without the profiler.
 	int vk_profile;
 	int debug_profile_code;
+	// [main] m68000_address_errors = off | warn | strict: what every MC68000
+	// core does with an odd word/long access (cpu_m68000::AddressErrorMode).
+	// 0 = off (access happens misaligned, silent), 1 = warn (default: access
+	// happens, first one logged at Info, later ones at Debug), 2 = strict (the
+	// real chip: address-error exception, double fault halts). Applied when the
+	// cores are constructed; a driver's set_address_error_mode() call from its
+	// post_cpu_init hook (after construction) wins.
+	int m68000_address_errors;
 	int audio_force_resample;
 	int kbleds;
 	int samplerate;

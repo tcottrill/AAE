@@ -516,6 +516,17 @@ void setup_config() {
     // nothing at all (no query pool, no timestamps).
     config.vk_profile = get_config_int("main", "vk_profile", 0);
     config.debug_profile_code = get_config_int("main", "debug_profile_code", 0);
+    // [main] m68000_address_errors = off | warn | strict (see config.h). Missing -> warn.
+    {
+        const std::string m = get_config_string(std::string("main"), std::string("m68000_address_errors"), std::string("warn"));
+        if (aae_stricmp(m.c_str(), "off") == 0)         config.m68000_address_errors = 0;
+        else if (aae_stricmp(m.c_str(), "warn") == 0)   config.m68000_address_errors = 1;
+        else if (aae_stricmp(m.c_str(), "strict") == 0) config.m68000_address_errors = 2;
+        else {
+            LOG_INFO("Config: m68000_address_errors='%s' not understood (off/warn/strict) - using warn", m.c_str());
+            config.m68000_address_errors = 1;
+        }
+    }
     config.audio_force_resample = get_config_int("main", "audio_force_resample", 0);
 
     config.psnoise = get_config_int("main", "psnoise", 0);

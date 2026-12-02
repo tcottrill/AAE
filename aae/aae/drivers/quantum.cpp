@@ -188,6 +188,11 @@ MEM_ADDR16(0x940000, 0x940001, quantum_trackball_r, NULL)
 MEM_ADDR16(0x948000, 0x948001, quantum_switches_r, NULL)
 MEM_ADDR16(0x950000, 0x95001f, NULL, quantum_colorram)
 MEM_ADDR16(0x960000, 0x9601ff, MRA_NOP16, NULL)
+/* VGGO is write-only, as in current MAME. The game starts pictures with
+ * CLR.W, whose read-before-write cycle (the real 68000 does it too) lands
+ * here; it must not start the vector generator. Mapped so it doesn't log
+ * "unhandled r16" on every picture. */
+MEM_ADDR16(0x970000, 0x970001, MRA_NOP16, NULL)
 MEM_ADDR16(0x978000, 0x978001, MRA_NOP16, NULL)
 MEM_END
 

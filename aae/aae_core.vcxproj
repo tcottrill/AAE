@@ -354,9 +354,6 @@
     <ClInclude Include="aae\vidhrdwr\rallyx_vid.h" />
     <ClInclude Include="aae\vidhrdwr\SegaG80vid.h" />
   </ItemGroup>
-  <ItemGroup>
-    <None Include="aae\cpu_code\cpu_m68000_ops.inc" />
-  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>
