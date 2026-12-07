@@ -881,7 +881,16 @@ namespace winmm {
 		js.dwFlags = JOY_RETURNALL;
 		if (joyGetPosEx(n_dev, &js) == JOYERR_UNPLUGGED) return false;
 
-		LOG_INFO("Detected WinMM joystick %d: %s", n_dev, caps.szPname);
+		// szPname is WCHAR in a UNICODE build and CHAR otherwise. Narrow it once
+		// here so the log lines and the menu name are right in both.
+		char pname[64] = {};
+#ifdef UNICODE
+		WideCharToMultiByte(CP_UTF8, 0, caps.szPname, -1, pname, (int)sizeof(pname) - 1, nullptr, nullptr);
+#else
+		snprintf(pname, sizeof(pname), "%s", caps.szPname);
+#endif
+
+		LOG_INFO("Detected WinMM joystick %d: %s", n_dev, pname);
 
 		std::memset(&s_devices[s_num_devices], 0, sizeof(DeviceInfo));
 		s_devices[s_num_devices].device = n_dev;
@@ -889,9 +898,8 @@ namespace winmm {
 		s_devices[s_num_devices].num_buttons = MIN((int)caps.wNumButtons, MAX_JOYSTICK_BUTTONS);
 		s_devices[s_num_devices].num_axes = MIN((int)caps.wNumAxes, MAX_AXES);
 		s_devices[s_num_devices].alive = 1;
-		/* szPname is WCHAR under UNICODE builds; %ls narrows it */
 		snprintf(s_devices[s_num_devices].pname, sizeof(s_devices[s_num_devices].pname),
-			"%ls", caps.szPname);
+			"%s", pname);
 
 		s_devices[s_num_devices].axis_min[0] = caps.wXmin;
 		s_devices[s_num_devices].axis_max[0] = caps.wXmax;
@@ -921,7 +929,7 @@ namespace winmm {
 		}
 
 		if (add_joystick(&s_devices[s_num_devices]) != 0) {
-			LOG_ERROR("Failed to register joystick %d (%s)", n_dev, caps.szPname);
+			LOG_ERROR("Failed to register joystick %d (%s)", n_dev, pname);
 			return false;
 		}
 

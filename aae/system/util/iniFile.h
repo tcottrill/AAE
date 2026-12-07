@@ -36,7 +36,8 @@ bool  has_config_section(const std::string& section);
 // A missing key returns the caller's default unchanged. A key that is present but not
 // numeric reads as 0. Numbers are parsed locale-independently and anything after the
 // numeric prefix is ignored ("5 ; note" reads as 5). Bool: "true", "1", "yes", "on"
-// (any case) are true; any other present value is false.
+// (any case) are true; any other present value is false. Like the numbers, a bool reads
+// only its first word, so "true   ; note" is true.
 int   get_config_int(const char* szSection, const char* szKey, int iDefaultValue);
 float get_config_float(const char* szSection, const char* szKey, float fltDefaultValue);
 bool  get_config_bool(const char* szSection, const char* szKey, bool bolDefaultValue);

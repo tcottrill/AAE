@@ -511,8 +511,10 @@ float parse_float(const std::string& s) {
     return (float)v;
 }
 
+// Like the number parsers, only the first word counts, so a hand-edited line with a
+// trailing note ("fullscreen = true   ; windowed if false") still reads as true.
 bool is_true_text(const std::string& s) {
-    std::string t = s;
+    std::string t = s.substr(0, s.find_first_of(" \t"));
     for (auto& c : t)
         if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
     return t == "true" || t == "1" || t == "yes" || t == "on";
