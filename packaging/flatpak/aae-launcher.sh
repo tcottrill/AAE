@@ -32,7 +32,7 @@ mkdir -p "$DATA_DIR"
 # the working directory - and we cd to $DATA_DIR below - so the link is what
 # makes renderer=vulkan (the default) find its pipelines at all.
 #
-# history/ (MAME history.xml) is only in a testing bundle. The frontend looks
+# history/ (MAME history.xml) ships in every bundle. The frontend looks
 # for history/history.xml in the data directory when aae.ini sets no
 # history_path.
 # A link is only made where there is nothing, or an older link: a real folder

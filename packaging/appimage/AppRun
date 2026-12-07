@@ -1,0 +1,140 @@
+#!/bin/bash
+# AAE AppImage launcher (AppRun).
+#
+# The AppImage is mounted read-only at a NEW random path on every launch
+# ($APPDIR, e.g. /tmp/.mount_AAE-xXXXXX), while AAE resolves everything
+# relative to its data directory and writes hi/, cfg/, nv/, snap/, aae.ini and
+# aae_log.txt there. So, like the Flatpak launcher (packaging/flatpak/
+# aae-launcher.sh), this seeds a writable directory and points AAE_DATA_DIR at
+# it:
+#
+#   ~/.local/share/aae   settings, hiscores, NVRAM, key bindings, the log
+#   ~/AAE/roms           roms      (shipped sets linked, your own dropped in)
+#   ~/AAE/artwork        artwork   (same)
+#
+# ~/AAE is the same folder the Flatpak uses, so a rom collection put there
+# works with either package. Each launcher removes the links the other one left
+# (they point into the other package and are dangling outside it) and links its
+# own, so the two never fight over a file you added yourself.
+#
+# The shipped files are SYMLINKED into $APPDIR. Because $APPDIR changes each
+# launch, last launch's links are dangling by now; the -xtype l sweep removes
+# them and fresh ones are made. A real file you added is never a dangling link,
+# so it is never touched, and plain ln -s (no -f) means your file wins over a
+# shipped one with the same name.
+set -e
+
+HERE="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+APP_DATA="$HERE/usr/share/aae"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/aae"
+USER_DIR="$HOME/AAE"
+
+mkdir -p "$DATA_DIR"
+
+# shaders/ (Vulkan SPIR-V) is read with a relative path from the data
+# directory; the whole directory is linked and refreshed every launch.
+ln -sfn "$APP_DATA/shaders" "$DATA_DIR/shaders"
+
+# history/ (MAME history.xml): the frontend looks for history/history.xml in
+# the data directory when aae.ini sets no history_path. A real folder the
+# user put there is left alone.
+if [ -d "$APP_DATA/history" ]; then
+    if [ ! -e "$DATA_DIR/history" ] || [ -L "$DATA_DIR/history" ]; then
+        ln -sfn "$APP_DATA/history" "$DATA_DIR/history"
+    fi
+fi
+
+# frontend/ holds the WHEEL and DECK previews. The snapshots ship in the
+# AppImage; the videos are a separate, optional download, unpacked into
+# ~/AAE/videos beside roms/ and artwork/ (same layout as the Flatpak launcher).
+# Either one is left alone when the user has put a real folder in its place.
+FE="$DATA_DIR/frontend"
+if [ -d "$APP_DATA/frontend" ]; then
+    if [ -L "$FE" ]; then rm -f "$FE"; fi
+    mkdir -p "$FE"
+    if [ -d "$APP_DATA/frontend/snaps" ]; then
+        if [ ! -e "$FE/snaps" ] || [ -L "$FE/snaps" ]; then
+            ln -sfn "$APP_DATA/frontend/snaps" "$FE/snaps"
+        fi
+    fi
+    if [ ! -e "$FE/videos" ] || [ -L "$FE/videos" ]; then
+        mkdir -p "$USER_DIR/videos"
+        ln -sfn "$USER_DIR/videos" "$FE/videos"
+    fi
+fi
+
+for d in roms artwork samples; do
+    [ -d "$APP_DATA/$d" ] || continue
+    case "$d" in
+        roms|artwork) TARGET="$USER_DIR/$d" ;;
+        *)            TARGET="$DATA_DIR/$d" ;;
+    esac
+    mkdir -p "$TARGET"
+    find "$TARGET" -maxdepth 1 -xtype l -delete 2>/dev/null || true
+    for f in "$APP_DATA/$d"/*; do
+        [ -e "$f" ] || continue
+        ln -s "$f" "$TARGET/$(basename "$f")" 2>/dev/null || true
+    done
+    if [ "$TARGET" != "$DATA_DIR/$d" ]; then
+        if [ ! -e "$DATA_DIR/$d" ] || [ -L "$DATA_DIR/$d" ]; then
+            ln -sfn "$TARGET" "$DATA_DIR/$d"
+        else
+            echo "aae: WARNING - $DATA_DIR/$d is a real directory and was left alone;" >&2
+            echo "aae:   move its contents into $TARGET yourself, then delete it." >&2
+        fi
+    fi
+done
+
+if [ -d "$USER_DIR" ] && [ ! -f "$USER_DIR/README.txt" ]; then
+    cat > "$USER_DIR/README.txt" <<'EOF'
+AAE - roms and artwork
+======================
+
+Put additional rom sets in    roms/
+Put additional artwork in     artwork/
+
+Both folders already hold links to the sets that shipped with AAE. Drop your
+own files in beside them; a file you add wins over a shipped one with the same
+name, so this is also how you substitute a better dump or your own overlay.
+
+Roms are zip files named after the game, matching the names AAE lists in its
+game menu (asteroid.zip, bzone.zip, and so on).
+
+Settings, hiscores and the log are kept separately (in ~/.local/share/aae for
+the AppImage), so resetting them never touches anything here.
+
+A collection kept somewhere else - another drive, or an SD card - can be used
+instead by setting mame_rom_path and mame_artwork_path in aae.ini.
+EOF
+fi
+
+# Writable state: created empty, never overwritten.
+mkdir -p "$DATA_DIR/hi" "$DATA_DIR/cfg" "$DATA_DIR/nv" "$DATA_DIR/snap" "$DATA_DIR/ini"
+
+# Shipped defaults: seeded once with -n, so the user's own settings, per-game
+# ini files and key bindings survive every update.
+cp -rn "$APP_DATA/ini/." "$DATA_DIR/ini/" 2>/dev/null || true
+cp -rn "$APP_DATA/cfg/." "$DATA_DIR/cfg/" 2>/dev/null || true
+for f in aae.ini video.ini video_vecsim.ini; do
+    if [ -f "$APP_DATA/$f" ] && [ ! -f "$DATA_DIR/$f" ]; then
+        cp "$APP_DATA/$f" "$DATA_DIR/$f"
+    fi
+done
+
+# Documentation beside aae.ini, linked so an update replaces it.
+for f in "$APP_DATA"/*.txt "$APP_DATA"/*.TXT; do
+    [ -e "$f" ] || continue
+    ln -sfn "$f" "$DATA_DIR/$(basename "$f")"
+done
+
+export AAE_DATA_DIR="$DATA_DIR"
+
+# aae_log.txt is opened relative to the working directory.
+cd "$DATA_DIR"
+
+if ! ls /dev/input/event* >/dev/null 2>&1 || [ ! -r "$(ls /dev/input/event* 2>/dev/null | head -1)" ]; then
+    echo "aae: WARNING - input devices in /dev/input cannot be read." >&2
+    echo "aae:   Add yourself to the 'input' group (sudo usermod -aG input \$USER), then log in again." >&2
+fi
+
+exec "$HERE/usr/bin/aae" "$@"

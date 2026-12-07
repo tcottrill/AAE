@@ -11,9 +11,9 @@
 #             this: the local x64/Release holds the developer's full rom
 #             collection, which is not redistributable.
 #   testing - everything in this working tree's x64/Release, for the
-#             developer's own machines. Also copies frontend/ (preview videos
-#             and snapshots) and history/ (history.xml), which a release
-#             never ships.
+#             developer's own machines. Also copies all of frontend/
+#             (preview videos and snapshots); a release ships the snapshots
+#             only. history/ (history.xml) goes into both.
 #
 # Either way each <dest>/<dir> is mirrored with --delete, so it ends up
 # identical to its source and a switch between modes leaves nothing behind.
@@ -78,8 +78,10 @@ done
 #   testing - all of both, from the local tree.
 #   release - frontend/snaps only, from the public repo, plus an EMPTY
 #             frontend/videos: the videos are a separate, optional download
-#             since release 2.5 (about 145 MB), and history.xml is not ours to
-#             ship. Anything a previous testing run left in <dest> is removed.
+#             since release 2.5 (about 145 MB). history/ comes from the local
+#             tree (it is not in the public repo); the owner decided to ship
+#             it in every package, 2026-12-01. Anything else a previous
+#             testing run left in <dest> is removed.
 for d in frontend history; do
     if [ "$MODE" = testing ] && [ -d "$SRC_DATA/$d" ]; then
         rsync -a --delete "$SRC_DATA/$d/" "$DEST/$d/"
@@ -90,6 +92,11 @@ for d in frontend history; do
         rm -rf "$DEST/frontend/videos"
         mkdir -p "$DEST/frontend/videos"
         echo "    frontend/snaps: $(find "$DEST/frontend/snaps" -type f | wc -l) files, $(du -sh "$DEST/frontend/snaps" | cut -f1) (videos: optional download, not bundled)"
+    elif [ "$MODE" = release ] && [ "$d" = history ]; then
+        # Fail loudly: a release without it shows no game text in the frontend.
+        test -f "$REPO_DIR/x64/Release/history/history.xml" || { echo "error: x64/Release/history/history.xml is missing" >&2; exit 1; }
+        rsync -a --delete "$REPO_DIR/x64/Release/history/" "$DEST/history/"
+        echo "    history: $(du -sh "$DEST/history" | cut -f1) (from the local tree)"
     else
         rm -rf "$DEST/$d"
     fi
