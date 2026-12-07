@@ -36,21 +36,21 @@ bad()  { printf '  FAIL  %s\n' "$*"; fail=1; }
 warn() { printf '  WARN  %s\n' "$*"; }
 
 # --- Package-manager-aware hints, so the FAIL lines are copy-pasteable
-# --- instead of "install the GLEW dev package somehow".
+# --- instead of "install the GL dev package somehow".
 if   command -v apt-get >/dev/null 2>&1; then PM="sudo apt install -y"
-     P_BUILD="build-essential cmake"; P_GL="libgl1-mesa-dev"; P_GLEW="libglew-dev"
+     P_BUILD="build-essential cmake"; P_GL="libgl1-mesa-dev";
      P_X11="libx11-dev"; P_ALSA="libasound2-dev"; P_VK="libvulkan1"; P_VKTOOL="vulkan-tools"
 elif command -v dnf     >/dev/null 2>&1; then PM="sudo dnf install -y"
-     P_BUILD="gcc-c++ make cmake"; P_GL="mesa-libGL-devel"; P_GLEW="glew-devel"
+     P_BUILD="gcc-c++ make cmake"; P_GL="mesa-libGL-devel";
      P_X11="libX11-devel"; P_ALSA="alsa-lib-devel"; P_VK="vulkan-loader"; P_VKTOOL="vulkan-tools"
 elif command -v pacman  >/dev/null 2>&1; then PM="sudo pacman -S --needed"
-     P_BUILD="base-devel cmake"; P_GL="mesa"; P_GLEW="glew"
+     P_BUILD="base-devel cmake"; P_GL="mesa";
      P_X11="libx11"; P_ALSA="alsa-lib"; P_VK="vulkan-icd-loader"; P_VKTOOL="vulkan-tools"
 elif command -v zypper  >/dev/null 2>&1; then PM="sudo zypper install -y"
-     P_BUILD="gcc-c++ make cmake"; P_GL="Mesa-libGL-devel"; P_GLEW="glew-devel"
+     P_BUILD="gcc-c++ make cmake"; P_GL="Mesa-libGL-devel";
      P_X11="libX11-devel"; P_ALSA="alsa-devel"; P_VK="libvulkan1"; P_VKTOOL="vulkan-tools"
 else PM="(install via your package manager)"
-     P_BUILD="gcc/g++ cmake"; P_GL="OpenGL dev"; P_GLEW="GLEW dev"
+     P_BUILD="gcc/g++ cmake"; P_GL="OpenGL dev";
      P_X11="Xlib dev"; P_ALSA="ALSA dev"; P_VK="vulkan loader"; P_VKTOOL="vulkan-tools"
 fi
 
@@ -81,7 +81,6 @@ check_lib() { # <soname-fragment> <package-var>
     bad "lib$1 dev missing: $PM $2"
 }
 check_lib GL    "$P_GL"
-check_lib GLEW  "$P_GLEW"
 check_lib X11   "$P_X11"
 check_lib asound "$P_ALSA"
 
@@ -159,4 +158,4 @@ echo "Binary: $REPO_DIR/x64/Release/aae"
 echo
 echo "Run:  cd $REPO_DIR/x64/Release && ./aae"
 echo "      (add a game name, e.g. ./aae asteroid; -renderer opengl to force GL)"
-echo "Log:  $REPO_DIR/x64/Release/systemlog.txt"
+echo "Log:  $REPO_DIR/x64/Release/aae_log.txt"

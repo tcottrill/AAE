@@ -115,37 +115,21 @@ finish-args:
   - --filesystem=~/.local/share/Steam/userdata
 
 modules:
-  # GLU is not in the Freedesktop runtime either, and two things need it:
-  # glew.h #includes <GL/glu.h> unless the consumer defines GLEW_NO_GLU, and
-  # AAE actually CALLS gluBuild2DMipmaps from sys_texture.cpp and
+  # GLU is not in the Freedesktop runtime, and two things need it:
+  # aae_gl.h #includes <GL/glu.h> (unless AAEGL_NO_GLU is defined), and AAE
+  # actually CALLS gluBuild2DMipmaps from sys_texture.cpp and
   # texture_handler.cpp on the legacy texture path - so defining that macro to
   # silence the include would only move the failure to link time.
   #
-  # Must come BEFORE glew, which installs the header that includes it.
-  #
   # Sourced from git by tag rather than a tarball, deliberately: a git tag
-  # needs no sha256, and a hash written from memory is exactly how the glew
-  # module wasted a build cycle earlier.
+  # needs no sha256, and a hash written from memory has wasted a build cycle
+  # before.
   - name: glu
     buildsystem: meson
     sources:
       - type: git
         url: https://gitlab.freedesktop.org/mesa/glu.git
         tag: glu-9.0.3
-
-  # GLEW is NOT part of the Freedesktop runtime, and the Linux build needs it:
-  # the bundled copy in system/3rdparty has wglew.h but no glxew.h, so Linux
-  # links the system library while Windows keeps the bundled one.
-  #
-  - name: glew
-    buildsystem: simple
-    build-commands:
-      - make GLEW_PREFIX=/app GLEW_DEST=/app LIBDIR=/app/lib -j${FLATPAK_BUILDER_N_JOBS}
-      - make install GLEW_PREFIX=/app GLEW_DEST=/app LIBDIR=/app/lib
-    sources:
-      - type: archive
-        url: https://github.com/nigels-com/glew/releases/download/glew-2.2.0/glew-2.2.0.tgz
-        sha256: d4fc82893cfb00109578d0a1a2337fb8ca335b3ceccf97b97e5cc7f08e4353e1
 
   - name: aae
     buildsystem: simple
@@ -196,12 +180,12 @@ modules:
       # whole package over a target we do not ship. And CMakeLists defines no
       # install() rules, so the default `ninja install` would be a no-op that
       # merely looks like it worked.
-      # CMAKE_PREFIX_PATH=/app is required, not decorative. The glu and glew
-      # modules install there, and while the SDK compiler searches /app/include
-      # by default - so everything COMPILES - CMake's find_package(GLEW) does
-      # not, and GLEW is optional in CMakeLists. The result was a configure that
-      # printed "Could NOT find GLEW", built all 139 objects happily, and then
-      # failed at link with 200 undefined __glew* symbols.
+      # CMAKE_PREFIX_PATH=/app is required, not decorative. The glu module
+      # installs there, and while the SDK compiler searches /app/include by
+      # default - so everything COMPILES - CMake's find_package(OpenGL) does
+      # not see GLU in /app, and OpenGL is optional in CMakeLists. The result
+      # is a configure with no OpenGL::GLU, all objects built happily, and a
+      # link failure on the undefined gluBuild2DMipmaps.
       - cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/app
       # env -u SOURCE_DATE_EPOCH: flatpak-builder pins that variable to the
       # MANIFEST's mtime for reproducible builds, and GCC substitutes it into

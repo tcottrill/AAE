@@ -97,9 +97,9 @@ else
     warn "  sudo apt install vulkan-tools   (strongly recommended before building)"
 fi
 
-# --- X11 + GL libs. GLEW/GL are still needed to LINK even in a Vulkan-only
+# --- X11 + GL libs. GL is still needed to LINK even in a Vulkan-only
 # --- run: the GL chain is compiled in regardless, it is simply never called.
-for pkg in "GL:libgl1-mesa-dev" "GLEW:libglew-dev" "X11:libx11-dev" "asound:libasound2-dev"; do
+for pkg in "GL:libgl1-mesa-dev" "X11:libx11-dev" "asound:libasound2-dev"; do
     lib="${pkg%%:*}"; deb="${pkg##*:}"
     if ls /usr/lib/*/lib${lib}.so >/dev/null 2>&1 || ls /usr/lib/lib${lib}.so >/dev/null 2>&1; then
         ok "lib${lib} dev present"
@@ -162,7 +162,7 @@ say "Run it (Vulkan is the default renderer):"
 say "    cd $REPO_DIR/x64/Release && ./aae asteroid"
 say ""
 say "If it fails to start, the log says why:"
-say "    grep -E 'PickPhysicalDevice|chain online|ERROR' $REPO_DIR/x64/Release/systemlog.txt"
+say "    grep -E 'PickPhysicalDevice|chain online|ERROR' $REPO_DIR/x64/Release/aae_log.txt"
 
 if [ "$MODE" = "--with-tools" ]; then
     say ""
@@ -170,5 +170,5 @@ if [ "$MODE" = "--with-tools" ]; then
     say "    $REPO_DIR/build-pi5/aae_inputtest --leds"
     say ""
     say "If the lamps stay dark, the log line to look for names the cause:"
-    say "    grep -E 'LED service|has keyboard LEDs' $REPO_DIR/x64/Release/systemlog.txt"
+    say "    grep -E 'LED service|has keyboard LEDs' $REPO_DIR/x64/Release/aae_log.txt"
 fi

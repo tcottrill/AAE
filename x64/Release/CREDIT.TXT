@@ -71,6 +71,15 @@ through, and it shares no code with M.A.M.E.
       reboots and enumeration changes.
       evdev backend providing the same on Linux.
 
+  File formats
+      Zip reader and writer (with its own inflate, deflate and CRC-32), PNG
+      reader and writer, and JPEG reader, written for A.A.E. from the
+      published format specifications and released under the MIT license so
+      they can be reused elsewhere. They replaced miniz, stb_image and
+      stb_image_write; A.A.E. uses no zlib.
+      SHA-1, written from FIPS PUB 180-4 and released into the public
+      domain.
+
   Emulation infrastructure
       The CPU cores listed under "Original A.A.E. cores" below, the
       configuration and menu systems, the front-end, and the Windows and
@@ -311,23 +320,21 @@ part of why these games look right.
 THIRD-PARTY LIBRARIES
 ------------------------------------------------------------------------------
 
-    GLEW ........................ Copyright (C) 2008-2019 Nigel Stewart;
-                                  (C) 2002-2008 Milan Ikits and
-                                  Marcelo E. Magallon; portions from the
-                                  Mesa 3-D graphics library,
-                                  (C) 1999-2007 Brian Paul
-    stb_image / stb_image_write /
-    stb_truetype ................ Sean Barrett (public domain);
-                                  stbi_info by Jetro Lauha
-    miniz ....................... Rich Geldreich
+    OpenGL loader ............... Generated from the Khronos OpenGL Registry
+                                  (Apache-2.0) by tools/glgen/glgen.py
+    stb_truetype ................ Sean Barrett (public domain)
+    FFmpeg ...................... The FFmpeg project and its contributors
+                                  (front-end preview clips)
+    SDL_GameControllerDB ........ Community gamepad mapping database.
+                                  The Linux gamepad rules follow those of
+                                  SDL's joystick driver (Sam Lantinga and
+                                  the SDL contributors); no SDL code is used
     TinyXML-2 ................... Original code by Lee Thomason
     JSON for Modern C++ ......... Niels Lohmann
     OpenGL / Vulkan headers ..... The Khronos Group Inc.
     Vulkan SDK components ....... LunarG, Valve Corporation,
                                   The Khronos Group Inc.
     Vector math ................. Portions (C) 2006-2007 Erin Catto
-    SHA-1 ....................... Copyright 2005 Mark Muir
-    UTF-8 conversion ............ Giovanni Dicanio
 
 
 ------------------------------------------------------------------------------
