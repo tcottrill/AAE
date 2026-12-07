@@ -133,16 +133,9 @@ void osMessage(int ID, const char* fmt, ...)
 	case IDOK:     mType = MB_ICONASTERISK; break;
 	}
 
-	try {
-		std::wstring wideText = win32::Utf8ToUtf16(text);
-		std::wstring title = L"Message";
-
-		MessageBoxW(win_get_window(), wideText.c_str(), title.c_str(), MB_OK | mType);
-	}
-	catch (const win32::Utf8ConversionException& e) {
-		std::string fallback = std::string("Encoding Error: ") + e.what();
-		MessageBoxA(win_get_window(), fallback.c_str(), "Message", MB_OK | MB_ICONERROR);
-	}
+	// utf8conv never throws: invalid UTF-8 shows as U+FFFD replacement characters.
+	std::wstring wideText = utf8conv::Utf8ToWide(text);
+	MessageBoxW(win_get_window(), wideText.c_str(), L"Message", MB_OK | mType);
 }
 
 //========================================================================
@@ -159,20 +152,13 @@ void allegro_message(const char* title, const char* message)
 		return;
 	}
 
-	try {
-		std::wstring wideTitle = win32::Utf8ToUtf16(title ? title : "Message");
-		std::wstring wideMessage = win32::Utf8ToUtf16(message ? message : "");
+	// utf8conv never throws: invalid UTF-8 shows as U+FFFD replacement characters.
+	std::wstring wideTitle = utf8conv::Utf8ToWide(title ? title : "Message");
+	std::wstring wideMessage = utf8conv::Utf8ToWide(message ? message : "");
 
-		// Use MB_TOPMOST to force the box to the top of the Z-order
-		MessageBoxW(GetForegroundWindow(), wideMessage.c_str(), wideTitle.c_str(),
-			MB_ICONEXCLAMATION | MB_OK | MB_TOPMOST);
-	}
-	catch (const win32::Utf8ConversionException& e) {
-		// Fallback: Show ANSI error message
-		std::string fallback = std::string("UTF-8 conversion error: ") + e.what();
-		MessageBoxA(GetForegroundWindow(), fallback.c_str(), "Encoding Error",
-			MB_OK | MB_ICONERROR | MB_TOPMOST);
-	}
+	// Use MB_TOPMOST to force the box to the top of the Z-order
+	MessageBoxW(GetForegroundWindow(), wideMessage.c_str(), wideTitle.c_str(),
+		MB_ICONEXCLAMATION | MB_OK | MB_TOPMOST);
 }
 
 RECT GetOpenGLScreenRect(HWND hwnd)

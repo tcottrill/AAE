@@ -14,9 +14,8 @@
 #include "menu.h"            // g_*Available menu flags
 #include "path_helper.h"     // getpathM
 
-// Header-only include; STB_IMAGE_IMPLEMENTATION is compiled exactly once,
-// in system/graphics/sys_texture.cpp - do NOT define it again here.
-#include "stb_image.h"
+#include "png_loader.h"
+#include "image_flip.h"
 
 #include <cstdlib>        // free()
 #include <filesystem>
@@ -33,11 +32,11 @@ bool VkTex_Load(VkContext& ctx, const char* filename, const char* archname,
     unsigned char* pixels = nullptr;
     unsigned char* raw = nullptr;
 
-    stbi_set_flip_vertically_on_load(flipY ? 1 : 0);
+    image_set_flip_vertically_on_load(flipY ? 1 : 0);
 
     if (!archname)
     {
-        pixels = stbi_load(filename, &width, &height, &comp, 4);
+        pixels = png_loader::load(filename, &width, &height, &comp, 4);
     }
     else
     {
@@ -45,7 +44,7 @@ bool VkTex_Load(VkContext& ctx, const char* filename, const char* archname,
         if (raw)
         {
             const size_t size = get_last_zip_file_size();
-            pixels = stbi_load_from_memory(raw, (int)size, &width, &height, &comp, 4);
+            pixels = png_loader::load_from_memory(raw, (int)size, &width, &height, &comp, 4);
         }
     }
 
@@ -61,7 +60,7 @@ bool VkTex_Load(VkContext& ctx, const char* filename, const char* archname,
     const bool ok = VK_CreateTextureRGBA8_UNORM_FromPixels(ctx, pixels,
         (uint32_t)width, (uint32_t)height, outTex, generateMips, /*nearestFilter=*/false);
 
-    stbi_image_free(pixels);
+    png_loader::image_free(pixels);
 
     if (!ok)
         LOG_ERROR("VkTex_Load: GPU upload failed for %s", filename);

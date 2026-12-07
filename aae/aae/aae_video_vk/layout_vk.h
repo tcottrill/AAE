@@ -19,7 +19,7 @@
 //                             Views hold drawables tagged backdrop / screen /
 //                             overlay / bezel, each with layout-space bounds
 //                             and an optional <color alpha="...">.
-//   * Layout_LoadTextures() - stb_image PNG loads + procedural rect baking.
+//   * Layout_LoadTextures() - png_loader PNG loads + procedural rect baking.
 //   * Layout_Render()       - the whole raster composite: fit the view into
 //                             the window (or zoom to the screen area), apply
 //                             the display-aspect override, then draw
@@ -35,7 +35,7 @@
 // only two things are ported here: the texture upload, and the compositing.
 //
 // PORTED SUBSET (everything the shipping .lay files use)
-//   - <element> with <image file> (PNG via stb_image -> UNORM VkTexture)
+//   - <element> with <image file> (PNG via png_loader ->UNORM VkTexture)
 //   - <element> with <rect><bounds/><color/> (baked to RGBA exactly like
 //     BakeProceduralTexture, then uploaded)
 //   - backdrop / screen / overlay / bezel layers, layer draw order, per

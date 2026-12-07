@@ -36,7 +36,7 @@ project(aae LANGUAGES CXX C)
 
 # -----------------------------------------------------------------------------
 # Warning level, applied to all three targets below (aae_core, aae,
-# aae_headless - C sources like glew.c/miniz.c included). Left unset, cl.exe
+# aae_headless - C sources like aae_gl.c included). Left unset, cl.exe
 # silently falls back to its own default of /W1, well below the Level3 (/W3)
 # both aae/aae.vcxproj and aae/aae_core.vcxproj set explicitly - so the CMake
 # build was emitting only 1 of the 6 warnings MSBuild produces (C4018 is
@@ -72,7 +72,7 @@ endif()
 # quantum/qb3/cinematronics_driver.cpp) moved here from AAE_COMMON_SOURCES in
 # a later task: it is a pure CPU core like cpu_6502.cpp/cpu_z80.cpp, not OSD
 # code, and its only OSD-looking include - "opengl_renderer.h" - was dead
-# weight (nothing in the file used it; the file-scope __glew_h__ regression
+# weight (nothing in the file used it; the file-scope AAE_GL_H_ regression
 # guard added in the GL-header-scrub work only needed the file's *existing*
 # includes checked, not a new one added on purpose - see that plan's Task 9).
 # Removing the unused include let it compile clean under aae_core's
@@ -239,7 +239,7 @@ endif()
 # calls, because they don't yet have a Phase 3a-defined interface to swap
 # against (unlike window/input/audio/timer) - flagging these for Phase 3b
 # instead of inventing an unrequested abstraction here:
-#   - system/graphics/sys_gl.cpp        (WGL context creation via wglew.h)
+#   - system/graphics/sys_gl.cpp        (WGL context creation via aae_wgl.h)
 #   - system/graphics/sys_texture.cpp   (includes win32/win32_private.h)
 #   - system/util/path_helper.cpp       (GetModuleFileName)
 #   - system/util/sys_fileio.cpp        (GetModuleFileName)
@@ -293,9 +293,10 @@ set(AAE_COMMON_SOURCES
     aae/aae/vidhrdwr/emu_vector_draw.cpp
     aae/aae/vidhrdwr/fast_poly.cpp
     aae/aae/vidhrdwr/osd_video.cpp
-    aae/system/3rdparty/miniz.c
     aae/system/3rdparty/tinyxml2.cpp
     aae/system/audio/mixer.cpp
+    aae/system/graphics/jpeg_loader.cpp
+    aae/system/graphics/png_loader.cpp
     aae/system/graphics/sys_gl.cpp
     aae/system/graphics/sys_texture.cpp
     aae/system/graphics/texrect.cpp
@@ -305,16 +306,18 @@ set(AAE_COMMON_SOURCES
     aae/system/util/path_helper.cpp
     aae/system/util/sys_fileio.cpp
     aae/system/util/sys_log.cpp
+    aae/system/util/zip_reader.cpp   # ZipArchive/ZipWriter: sys_fileio.cpp and aae_core's aae_fileio.cpp use it
 )
 
-# The bundled GLEW (system/3rdparty/glew.c) ships wglew.h but NOT glxew.h, so
-# it cannot be compiled on Linux at all. Windows keeps the bundled copy - it is
-# what aae.vcxproj builds and is known-good there - and Linux links the system
-# libGLEW instead. This is why glew.c is per-platform rather than in
-# AAE_COMMON_SOURCES.
+# The OpenGL loader (system/graphics/aae_gl.c, aae_wgl.c) is generated from the
+# Khronos registry by tools/glgen/glgen.py; no external GL loader library. aae_gl.c is
+# portable: Windows lists it here with the Windows-only aae_wgl.c, and Linux
+# adds it to the aae target alone (see target_sources after add_executable(aae)
+# below) because aae_headless/aae_core compile no GL code.
 if(WIN32)
     set(AAE_PLATFORM_SOURCES
-        aae/system/3rdparty/glew.c
+        aae/system/graphics/aae_gl.c
+        aae/system/graphics/aae_wgl.c
         aae/system/window/winmain.cpp
         aae/system/window/windows_util.cpp
         aae/system/window/monitor_select.cpp
@@ -333,7 +336,7 @@ if(WIN32)
     # Release (see the $<CONFIG:Debug> guards below), and USING_XAUDIO2_REDIST
     # only makes sense once WIN7BUILD selects the redist include path, so it
     # travels with WIN7BUILD rather than living in this unconditional list.
-    set(AAE_PLATFORM_DEFINES _WINDOWS GLEW_STATIC
+    set(AAE_PLATFORM_DEFINES _WINDOWS
         _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
     set(AAE_PLATFORM_LIBS opengl32)
 
@@ -423,9 +426,7 @@ elseif(UNIX AND NOT APPLE)
 
     list(APPEND AAE_PLATFORM_SOURCES ${AAE_LINUX_EXTRA_SOURCES})
 
-    # NOT GLEW_STATIC here: Windows links the bundled GLEW statically, but
-    # Linux links the system libGLEW, which is a shared library. Defining
-    # GLEW_STATIC against a shared GLEW gets the declarations' linkage wrong.
+    # No GL loader define: aae_gl.c needs none on Linux.
     set(AAE_PLATFORM_DEFINES)
 
     # Looked up optionally, NOT with REQUIRED. These three used to be REQUIRED
@@ -440,9 +441,9 @@ elseif(UNIX AND NOT APPLE)
     find_package(ALSA)
     find_package(OpenGL)
     find_package(X11)
-    find_package(GLEW)   # system GLEW; the bundled one is Windows-only
 
-    set(AAE_PLATFORM_LIBS pthread dl)
+    # ${CMAKE_DL_LIBS}: aae_gl.c resolves GL entry points with dlsym.
+    set(AAE_PLATFORM_LIBS pthread ${CMAKE_DL_LIBS})
     if(OpenGL_FOUND)
         # GLU as well as GL: sys_texture.cpp and texture_handler.cpp still call
         # gluBuild2DMipmaps on the legacy (non-modernGL) texture path. Windows
@@ -491,9 +492,6 @@ elseif(UNIX AND NOT APPLE)
     endif()
     if(X11_FOUND)
         list(APPEND AAE_PLATFORM_LIBS X11::X11)
-    endif()
-    if(GLEW_FOUND)
-        list(APPEND AAE_PLATFORM_LIBS GLEW::GLEW)
     endif()
 
     # Native Wayland window backend, alongside the X11 one (never instead of it:
@@ -548,8 +546,8 @@ endif()
 list(LENGTH AAE_COMMON_SOURCES _aae_common_count)
 list(LENGTH AAE_PLATFORM_SOURCES _aae_platform_count)
 math(EXPR _aae_exe_count "${_aae_common_count} + ${_aae_platform_count}")
-if(WIN32 AND NOT _aae_exe_count EQUAL 66)
-    message(FATAL_ERROR "aae executable source count is ${_aae_exe_count} (common=${_aae_common_count} + platform=${_aae_platform_count}), expected 66 on Windows - it has drifted from aae/aae.vcxproj's <ClCompile> list. Anything that moves between aae.vcxproj and aae_core.vcxproj must move between AAE_COMMON_SOURCES and AAE_CORE_SOURCES here too.")
+if(WIN32 AND NOT _aae_exe_count EQUAL 72)
+    message(FATAL_ERROR "aae executable source count is ${_aae_exe_count} (common=${_aae_common_count} + platform=${_aae_platform_count}), expected 72 on Windows - it has drifted from aae/aae.vcxproj's <ClCompile> list. Anything that moves between aae.vcxproj and aae_core.vcxproj must move between AAE_COMMON_SOURCES and AAE_CORE_SOURCES here too.")
 endif()
 
 # =============================================================================
@@ -629,27 +627,17 @@ endif()
 
 # Fail at CONFIGURE time, with the package name, rather than at link time.
 #
-# find_package(GLEW/OpenGL/X11) above is deliberately non-REQUIRED so that
+# find_package(OpenGL/X11) above is deliberately non-REQUIRED so that
 # aae_headless can be built on a box with none of them. The cost is that a
 # missing library does not stop the configure: the aae target simply omits it
 # from target_link_libraries, compiles all 139 objects, and then dies with a
-# couple of hundred "undefined reference to `__glewBindBuffer'" lines that say
+# couple of hundred "undefined reference to `gluBuild2DMipmaps'" lines that say
 # nothing about what to install.
 #
 # That is exactly how the first hermetic build of this project failed. Anything
 # that ONLY aae needs is checked here instead, in the same shape as the ALSA
 # check aae_audiotest already has.
 if(UNIX AND NOT APPLE AND NOT AAE_EXCLUDE_FROM_ALL)
-    if(NOT GLEW_FOUND)
-        message(FATAL_ERROR
-            "The 'aae' target needs GLEW, which was not found.\n"
-            "  Debian/Ubuntu:  sudo apt install libglew-dev\n"
-            "  Arch/SteamOS:   sudo pacman -S glew\n"
-            "  Flatpak:        the manifest builds it as a module - pass "
-            "-DCMAKE_PREFIX_PATH=/app so find_package can see it.\n"
-            "The bundled 3rdparty GLEW is Windows-only: it has wglew.h but no "
-            "glxew.h, so Linux must link the system library.")
-    endif()
     if(NOT OpenGL_FOUND)
         message(FATAL_ERROR
             "The 'aae' target needs OpenGL and GLU.\n"
@@ -665,6 +653,10 @@ if(UNIX AND NOT APPLE AND NOT AAE_EXCLUDE_FROM_ALL)
 endif()
 
 add_executable(aae ${AAE_EXCLUDE_FROM_ALL} ${AAE_COMMON_SOURCES} ${AAE_PLATFORM_SOURCES})
+if(NOT WIN32)
+    # Generated OpenGL loader, portable part (Windows has it in AAE_PLATFORM_SOURCES).
+    target_sources(aae PRIVATE aae/system/graphics/aae_gl.c)
+endif()
 
 # Output the Linux executable into x64/Release, NOT build-linux.
 #
@@ -941,11 +933,13 @@ endif()
 # then runs N frames of a vector driver and counts vectors emitted through
 # add_line(). That is the Teensy 4.1 scenario minus the DACs.
 #
-# aae/system/3rdparty/miniz.c is added directly (not via aae_core) because
-# aae_fileio.cpp's load_roms() (an aae_core file) calls the miniz zip-reader
-# API directly rather than through the OSD file layer. It has no OSD
-# dependencies of its own - it is a plain zip codec - so compiling the real
-# file is simpler and more honest than stubbing 15 mz_zip_* entry points.
+# aae/system/util/zip_reader.cpp is added directly (not via aae_core) because
+# aae_fileio.cpp's load_roms() (an aae_core file) calls the ZipArchive
+# zip-reader API directly rather than through the OSD file layer. It has no
+# OSD dependencies of its own - it is a plain standard-library zip codec - so
+# compiling the real file is simpler and more honest than stubbing the
+# ZipArchive entry points. (aae_headless does not compile sys_fileio.cpp,
+# so zip_reader.cpp is added exactly once here.)
 # =============================================================================
 # aae/aae/drivers/asteroid.cpp and bzone.cpp are ALSO compiled directly as
 # aae_headless sources, in addition to (not instead of) being part of
@@ -1003,7 +997,7 @@ add_executable(aae_headless
     aae/aae/drivers/asteroid.cpp
     aae/aae/drivers/bzone.cpp
     aae/aae/drivers/bwidow.cpp   # Space Duel / Black Widow / Gravitar timing runs (AAE_TIMING_PROBE)
-    aae/system/3rdparty/miniz.c)
+    aae/system/util/zip_reader.cpp)
 target_link_libraries(aae_headless PRIVATE aae_core)
 # NOTE: no aae_video, no system/window (only its header, for NullWindow), no
 # audio backend, no GL.
@@ -1063,7 +1057,7 @@ set(AAE_AUDIOTEST_SOURCES
     aae/system/util/path_helper.cpp
     aae/system/util/sys_fileio.cpp
     aae/system/util/iniFile.cpp
-    aae/system/3rdparty/miniz.c
+    aae/system/util/zip_reader.cpp   # sys_fileio.cpp uses ZipArchive/ZipWriter
 )
 if(WIN32)
     list(APPEND AAE_AUDIOTEST_SOURCES

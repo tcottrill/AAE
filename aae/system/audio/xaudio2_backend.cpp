@@ -350,6 +350,7 @@ struct InPlaceFloatXAPO : public IXAPO {
 	uint32_t m_channels = 2;
 	uint32_t m_rate     = 48000;
 
+	virtual ~InPlaceFloatXAPO() = default;  // Release() deletes through this base
 	virtual const wchar_t* Name() const = 0;
 	virtual void OnLock() = 0;
 	virtual void Run(float* buf, UINT32 frames) = 0;
@@ -937,6 +938,15 @@ bool XAudio2Backend::Submit(uint8_t* buffer, uint32_t bufferLength)
 	// Only advance index if submission succeeded
 	m_current = (m_current + 1) % kNumBuffers;
 	return true;
+}
+
+// Discards stream buffers that were submitted but not yet played.
+void XAudio2Backend::FlushStream()
+{
+	if (!m_source) return;
+	m_source->Stop();
+	m_source->FlushSourceBuffers();
+	m_source->Start();
 }
 
 void XAudio2Backend::Shutdown()

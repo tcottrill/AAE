@@ -19,10 +19,8 @@
 #include "sys_window.h"
 #include "sys_fileio.h"
 
-#define STB_IMAGE_IMPLEMENTATION
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "stb_image.h"
-#include "stb_image_write.h"
+#include "png_loader.h"
+#include "image_flip.h"
 
 TEX::TEX() = default;
 
@@ -35,20 +33,21 @@ TEX::~TEX() {
 TEX::TEX(const std::string& filename, const std::string& archive, int filter, bool modernGL)
 	: name(filename), archive(archive), loaded(false), filter(filter), modernGL(modernGL)
 {
-	stbi_set_flip_vertically_on_load(true);
+	image_set_flip_vertically_on_load(1);
 	
 	unsigned char* image_data = nullptr;
 
 	if (archive.empty()) {
-			image_data = stbi_load(filename.c_str(), &width, &height, &comp, STBI_rgb_alpha);
+			image_data = png_loader::load(filename.c_str(), &width, &height, &comp, png_loader::rgba);
 		
 	}
 	else {
-		image_data = loadZip(archive.c_str(), filename.c_str());
+		unsigned char* zip_data = loadZip(archive.c_str(), filename.c_str());
 		size_t zsize = getLastZSize();
 		int buffer_size = static_cast<int>(zsize);
 		comp = 4;
-		image_data = stbi_load_from_memory(image_data, buffer_size, &width, &height, &comp, STBI_rgb_alpha);
+		image_data = png_loader::load_from_memory(zip_data, buffer_size, &width, &height, &comp, png_loader::rgba);
+		free(zip_data);   // the decoder returns its own buffer; the archive bytes are no longer needed
 	}
 
 	if (!image_data) {
@@ -120,13 +119,13 @@ TEX::TEX(const std::string& filename, const std::string& archive, int filter, bo
 
 	check_gl_error();
 
-	if (glewIsExtensionSupported("GL_EXT_texture_filter_anisotropic")) {
+	if (aaegl_has_extension("GL_EXT_texture_filter_anisotropic")) {
 		GLfloat maxAniso = 0.0f;
 		glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
 		glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
 	}
 
-	stbi_image_free(image_data);
+	png_loader::image_free(image_data);
 
 	loaded = true;
 
@@ -231,7 +230,11 @@ void TEX::SaveFramebufferToPNG(int width, int height, const std::string& filenam
 		outPath = outName;
 	}
 
-	stbi_write_png(outPath.string().c_str(), width, height, 4, buffer.data(), width * 4);
+	if (!png_loader::write_png(outPath, width, height, 4, buffer.data(), static_cast<size_t>(width) * 4)) {
+		const char* why = png_loader::failure_reason();
+		LOG_ERROR("Sprite snapshot - could not save %s: %s", outPath.string().c_str(), why ? why : "unknown error");
+		return;
+	}
 	LOG_INFO("Sprite snapshot saved: %s", outPath.string().c_str());
 }
 
@@ -289,6 +292,10 @@ void TEX::Snapshot(const std::string& filename, const std::string& folder) {
 		outPath = outName;
 	}
 
-	stbi_write_png(outPath.string().c_str(), width, height, 4, buffer.data(), width * 4);
+	if (!png_loader::write_png(outPath, width, height, 4, buffer.data(), static_cast<size_t>(width) * 4)) {
+		const char* why = png_loader::failure_reason();
+		LOG_ERROR("Snapshot - could not save %s: %s", outPath.string().c_str(), why ? why : "unknown error");
+		return;
+	}
 	LOG_INFO("Snapshot saved: %s", outPath.string().c_str());
 }

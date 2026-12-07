@@ -201,7 +201,7 @@ int glcode_get_gl_error()
 // Vulkan side cannot: this runs from the emulator's input handling mid-tick,
 // with the frame's dynamic-rendering pass open (or with no frame open at all
 // when the swapchain is deferred), and glReadPixels would resolve through a
-// NULL GLEW pointer because no GL context exists. So the VK entry point only
+// NULL GL loader pointer because no GL context exists. So the VK entry point only
 // LATCHES the request; it is serviced at the next VK_EndFrame, which captures
 // the frame the user actually saw.
 void snapshot()

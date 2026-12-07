@@ -180,11 +180,11 @@ int main(int argc, char** argv)
 	// initialized and nothing here ever calls config.cpp's ini-loading code
 	// (executable-side, and not something a headless/Teensy target should
 	// need anyway), so config.exrompath is still nullptr at this point.
-	// load_roms() unconditionally does `temppath = config.exrompath;` before
-	// falling back to getpathM("roms", 0) if that path doesn't exist -
-	// assigning a std::string from a null char* is undefined behavior
-	// (crashes via strlen(nullptr) in practice). An empty string here makes
-	// that first probe harmlessly miss and fall through to the getpathM
+	// load_roms() looks for each zip via rom_zip_path(), which tries
+	// "<config.exrompath>/<name>.zip" first and then falls back to
+	// getpathM("roms", 0). rom_zip_path treats a null exrompath as empty, but
+	// an explicit empty string here keeps that first probe a harmless miss
+	// that falls through to the getpathM
 	// fallback, which is our stub in null_backends.cpp resolving relative to
 	// the CURRENT WORKING DIRECTORY - see the Task 6 report for why this
 	// target must be launched from x64/Release.

@@ -440,6 +440,8 @@ int main(int argc, char** argv)
 	// debugging session. "Display backend:" below says it once it is.
 	LOG_INFO("AAE starting (Linux) - built %s %s", __DATE__, __TIME__);
 
+	// The shared ini library has no logging of its own; send its errors to the log.
+	ini_set_log_callback([](const char* message) { LOG_ERROR("%s", message); });
 	SetIniFile(getpathM(nullptr, "aae.ini").c_str());
 
 	// Window geometry: fallback values only. The real default is computed from

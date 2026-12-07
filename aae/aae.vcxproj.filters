@@ -6,13 +6,19 @@
     </Manifest>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="system\3rdparty\glew.c">
-      <Filter>Source Files\system\3rdparty</Filter>
+    <ClCompile Include="system\graphics\aae_gl.c">
+      <Filter>Source Files\system\graphics</Filter>
     </ClCompile>
-    <ClCompile Include="system\3rdparty\miniz.c">
-      <Filter>Source Files\system\3rdparty</Filter>
+    <ClCompile Include="system\graphics\aae_wgl.c">
+      <Filter>Source Files\system\graphics</Filter>
     </ClCompile>
     <ClCompile Include="system\graphics\sys_gl.cpp">
+      <Filter>Source Files\system\graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="system\graphics\jpeg_loader.cpp">
+      <Filter>Source Files\system\graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="system\graphics\png_loader.cpp">
       <Filter>Source Files\system\graphics</Filter>
     </ClCompile>
     <ClCompile Include="system\graphics\sys_texture.cpp">
@@ -55,6 +61,9 @@
       <Filter>Source Files\system\util</Filter>
     </ClCompile>
     <ClCompile Include="system\util\sys_fileio.cpp">
+      <Filter>Source Files\system\util</Filter>
+    </ClCompile>
+    <ClCompile Include="system\util\zip_reader.cpp">
       <Filter>Source Files\system\util</Filter>
     </ClCompile>
     <ClCompile Include="system\util\path_helper.cpp">
@@ -221,22 +230,13 @@
     <ClInclude Include="resource.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="system\3rdparty\glew.h">
-      <Filter>Source Files\system\3rdparty</Filter>
+    <ClInclude Include="system\graphics\aae_gl.h">
+      <Filter>Source Files\system\graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="system\graphics\aae_wgl.h">
+      <Filter>Source Files\system\graphics</Filter>
     </ClInclude>
     <ClInclude Include="system\3rdparty\json.hpp">
-      <Filter>Source Files\system\3rdparty</Filter>
-    </ClInclude>
-    <ClInclude Include="system\3rdparty\miniz.h">
-      <Filter>Source Files\system\3rdparty</Filter>
-    </ClInclude>
-    <ClInclude Include="system\3rdparty\stb_image_write.h">
-      <Filter>Source Files\system\3rdparty</Filter>
-    </ClInclude>
-    <ClInclude Include="system\3rdparty\stb_image.h">
-      <Filter>Source Files\system\3rdparty</Filter>
-    </ClInclude>
-    <ClInclude Include="system\3rdparty\wglew.h">
       <Filter>Source Files\system\3rdparty</Filter>
     </ClInclude>
     <ClInclude Include="system\graphics\colordefs.h">
@@ -246,6 +246,15 @@
       <Filter>Source Files\system\graphics</Filter>
     </ClInclude>
     <ClInclude Include="system\graphics\shader_util.h">
+      <Filter>Source Files\system\graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="system\graphics\image_flip.h">
+      <Filter>Source Files\system\graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="system\graphics\jpeg_loader.h">
+      <Filter>Source Files\system\graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="system\graphics\png_loader.h">
       <Filter>Source Files\system\graphics</Filter>
     </ClInclude>
     <ClInclude Include="system\graphics\sys_texture.h">
@@ -309,6 +318,9 @@
       <Filter>Source Files\system\util</Filter>
     </ClInclude>
     <ClInclude Include="system\util\sys_fileio.h">
+      <Filter>Source Files\system\util</Filter>
+    </ClInclude>
+    <ClInclude Include="system\util\zip_reader.h">
       <Filter>Source Files\system\util</Filter>
     </ClInclude>
     <ClInclude Include="system\util\path_helper.h">
@@ -413,7 +425,7 @@
     <ClInclude Include="aae\gui\driver_gui.h">
       <Filter>Source Files\aae\gui</Filter>
     </ClInclude>
-    <ClInclude Include="system\input\rawinput_win32.h">
+    <ClInclude Include="system\input\rawinput.h">
       <Filter>Source Files\system\input</Filter>
     </ClInclude>
     <ClInclude Include="system\input\device_names.h">

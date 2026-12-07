@@ -43,7 +43,7 @@
 // setting filters, blend modes, and rendering configuration. Also includes a
 // static snapshot utility to save the current framebuffer to PNG.
 //
-// Valid inputs include .PNG, .JPG, and other formats supported by stb_image.
+// Valid inputs are PNG files (decoded by png_loader).
 // Handles power-of-two warnings, mipmapping, and optional anisotropic filtering.
 //
 // License: Unlicense / Public Domain

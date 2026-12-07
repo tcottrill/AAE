@@ -1,13 +1,21 @@
+// AAE - file helpers: whole-file load and save (loadFile / saveFile), reading one
+// named entry out of a zip (loadZip) or adding one (saveZip), existence and
+// directory checks, and small path / extension string utilities.
+// The size and CRC of the last load are kept in globals (getLastFileSize,
+// getLastZSize, getLastZCrc).
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
 #include <fstream>
+#include <cstring>
 #include <string>
+#include <vector>
 #include <filesystem>
 #include "sys_fileio.h"
 #include "sys_log.h"
 #include "path_helper.h"   // getpathM/getpathU - the single exe-path primitive
-#include "miniz.h"
+#include "zip_reader.h"
 
 // Globals used to store state of last operation
 size_t filesz = 0;
@@ -111,10 +119,12 @@ uint8_t* loadFile(const char* filename) {
     }
 
     filesz = getFileSize(fd);
-    uint8_t* buf = static_cast<uint8_t*>(malloc(filesz));
+    // malloc(0) may return null on some platforms; a zero-length file is valid.
+    uint8_t* buf = static_cast<uint8_t*>(malloc(filesz ? filesz : 1));
     if (!buf) {
         fclose(fd);
         LOG_INFO("Memory allocation failed: %zu bytes", filesz);
+        filesz = 0;
         return nullptr;
     }
     /* A short read would otherwise leave the tail uninitialized; zero it so
@@ -135,8 +145,17 @@ bool saveFile(const char* filename, const unsigned char* buf, int size) {
         LOG_INFO("Failed to save file: %s", filename);
         return false;
     }
-    fwrite(buf, size, 1, fd);
-    fclose(fd);
+    const size_t want = size > 0 ? (size_t)size : 0;
+    const size_t wrote = want ? fwrite(buf, 1, want, fd) : 0;
+    const int closed = fclose(fd);
+    if (wrote != want) {
+        LOG_INFO("Failed to save file %s: wrote %zu of %zu bytes", filename, wrote, want);
+        return false;
+    }
+    if (closed != 0) {
+        LOG_INFO("Failed to save file %s: error closing file", filename);
+        return false;
+    }
     return true;
 }
 
@@ -173,56 +192,69 @@ std::string getBaseName(const std::string& path) {
     return path.substr(pos + 1);
 }
 
+// Reads one file out of a zip. Returns a malloc'd buffer of getLastZSize()
+// bytes (the caller free()s it), or nullptr. The archive is opened, read and
+// closed on every call (ZipArchive reads only the directory and this one
+// entry from disk). The zip's CRC-32 is checked while reading.
 unsigned char* loadZip(const char* archname, const char* filename) {
     uncomp_size = 0;
     last_crc = 0;
 
-    mz_zip_archive zip_archive{};
-    if (!mz_zip_reader_init_file(&zip_archive, archname, 0)) {
-        LOG_INFO("Zip Archive %s not found", archname);
+    ZipArchive zip;
+    if (!archname || !zip.open(archname)) {
+        // A zip that exists but is damaged used to be reported the same way.
+        if (archname && zip.error() != ZipError::OpenFailed)
+            LOG_INFO("Zip Archive %s could not be read: %s", archname, zip.errorText().c_str());
+        else
+            LOG_INFO("Zip Archive %s not found", archname ? archname : "(null)");
         return nullptr;
     }
 
-    int file_index = mz_zip_reader_locate_file(&zip_archive, filename, nullptr, 0);
-    if (file_index < 0) {
-        LOG_INFO("File %s not found in archive %s", filename, archname);
-        mz_zip_reader_end(&zip_archive);
+    // Case-insensitive; '\' and '/' are the same; a bare name also matches an
+    // entry inside a folder (miniz matched the full stored path only).
+    const ZipEntry* entry = filename ? zip.find(filename) : nullptr;
+    if (!entry) {
+        LOG_INFO("File %s not found in archive %s", filename ? filename : "(null)", archname);
         return nullptr;
     }
 
-    mz_zip_archive_file_stat file_stat{};
-    if (!mz_zip_reader_file_stat(&zip_archive, file_index, &file_stat)) {
-        LOG_INFO("Zip file stat failed");
-        mz_zip_reader_end(&zip_archive);
-        return nullptr;
-    }
+    uncomp_size = static_cast<size_t>(entry->size);
+    last_crc = static_cast<uint32_t>(entry->crc);
 
-    uncomp_size = static_cast<size_t>(file_stat.m_uncomp_size);
-    last_crc = static_cast<uint32_t>(file_stat.m_crc32);
-
-    unsigned char* buf = (unsigned char*)malloc(uncomp_size);
+    // malloc(0) may return null on some platforms; an empty entry is valid.
+    unsigned char* buf = (unsigned char*)malloc(uncomp_size ? uncomp_size : 1);
     if (!buf) {
         LOG_INFO("Memory allocation failed");
-        mz_zip_reader_end(&zip_archive);
+        uncomp_size = 0;
+        last_crc = 0;
         return nullptr;
     }
 
-    if (!mz_zip_reader_extract_to_mem(&zip_archive, file_index, buf, uncomp_size, 0)) {
+    std::vector<uint8_t> data;
+    if (!zip.read(*entry, data) || data.size() != uncomp_size) {
         LOG_INFO("Zip extraction failed");
         free(buf);
-        mz_zip_reader_end(&zip_archive);
+        uncomp_size = 0;
+        last_crc = 0;
         return nullptr;
     }
+    if (uncomp_size) memcpy(buf, data.data(), uncomp_size);
 
-    mz_zip_reader_end(&zip_archive);
     // Logging can be verbose, uncomment if needed
     // LOG_INFO("Zip file %s loaded from archive %s", filename, archname);
     return buf;
 }
 
+// Adds a NUL-terminated string (terminator included in the stored bytes) to a
+// zip, creating the zip if needed. Behavior change from miniz: adding a name
+// that already exists in the archive now REPLACES it (miniz refused). The
+// archive is rewritten through a temporary file, so a failure leaves the old
+// zip untouched.
 bool saveZip(const char* archname, const char* filename, const unsigned char* data) {
-    if (!mz_zip_add_mem_to_archive_file_in_place(archname, filename, data, strlen((const char*)data) + 1, 0, 0, MZ_BEST_COMPRESSION)) {
-        LOG_INFO("Failed to write to zip archive %s", archname);
+    ZipError err = ZipError::None;
+    if (!archname || !filename || !data ||
+        !zipAddFile(archname, filename, data, strlen((const char*)data) + 1, &err)) {
+        LOG_INFO("Failed to write to zip archive %s", archname ? archname : "(null)");
         return false;
     }
     return true;

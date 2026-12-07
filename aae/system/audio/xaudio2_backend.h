@@ -46,6 +46,7 @@ public:
 
 	uint8_t* GetNextBuffer() override;
 	bool     Submit(uint8_t* buffer, uint32_t bytes) override;
+	void     FlushStream() override;
 
 	void    SetMasterVolume(float linear) override;
 	float   GetMasterVolume() const override;

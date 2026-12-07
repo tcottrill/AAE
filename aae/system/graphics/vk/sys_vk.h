@@ -316,7 +316,9 @@ inline VkFormat VK_ActiveColorFormat(const VkContext& ctx)
 // enableValidation: opt-in. When true and VK_LAYER_KHRONOS_validation is
 // installed, the layer is enabled and debug-utils messages are routed to the
 // engine log. Default off -- release behavior is unchanged.
-// vsync: true selects FIFO; false prefers MAILBOX then IMMEDIATE.
+// vsync: MAILBOX (tear-free, never blocks) is used when the driver offers it,
+// whichever way this is set; without MAILBOX, true falls back to FIFO and false
+// to IMMEDIATE. See the note at the present-mode choice in CreateSwapchain.
 // -----------------------------------------------------------------------------
 bool VK_Init(VkContext& ctx, IPresentSurface& present, bool enableValidation = false, bool vsync = true);
 void VK_Shutdown(VkContext& ctx);

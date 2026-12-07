@@ -211,12 +211,13 @@
 //
 //   void sample_set_freq(chanid, freq_hz)   // effective playback frequency
 //   int  sample_get_freq(chanid)            // returns BASE sample rate, not current
-//       For voice-path channels, calls IAudioBackend::VoiceSetFrequencyRatio
-//       with ratio = freq / base_rate.
+//       Voice-path channels: calls IAudioBackend::VoiceSetFrequencyRatio with
+//       ratio = freq / base_rate (both backends clamp it to 0.0005..8.0).
+//       Software-mixer channels: sets the channel's step_q32 so the mix loop
+//       resamples freq -> output rate (freq source frames per output second).
 //       NOTE: Does not update the stored frequency field, so get_freq() returns
 //       the original sample rate, not the currently-applied rate. The sweep system
 //       maintains its own last-known frequency via g_lastFreqHz.
-//       Software-mixer channels do not support pitch changes.
 //
 //
 // VOLUME CONVERSION HELPERS
@@ -275,8 +276,8 @@
 // Up to one sweep per (voice, parameter) pair can be active; starting a new
 // sweep on the same voice+param replaces the old one.
 //
-// NOTE: Frequency sweeps only affect voice-path channels. Software-mixer
-// channels ignore frequency changes by design.
+// NOTE: Frequency sweeps go through sample_set_freq, so they work on both
+// voice-path and software-mixer channels.
 //
 //
 // PAUSE / RESUME
@@ -649,24 +650,25 @@ void mixer_wavwrite_stop(void);
 // [main] speakers BEFORE mixer_init: 0 = follow the output's reported layout
 // (default; the backend fills every speaker), 2 = always stereo, 6 = legacy
 // "surround when available" (same as 0); anything else is treated as 0.
-// Consumed by the Linux backend at Init; the Windows XAudio2 backend ignores
-// it. Lives here because the backend already includes mixer.h and must not
+// Consumed by both backends at Init (XAudio2: speakers=2 selects STEREO mode). Lives here because the backend already includes mixer.h and must not
 // reach into aae-side config.
 void mixer_set_speaker_config(int channels);
 int  mixer_get_speaker_config(void);
 
 // Matrix surround encode for the stereo output path (see config.h's
 // surround_encode). Same plumbing pattern as the speaker config: set by the
-// emulator before mixer_init, consumed by the Linux backend at Init.
+// emulator before mixer_init, consumed by the Linux backend at Init (the
+// Windows XAudio2 backend has no encode and ignores it).
 void mixer_set_surround_encode(int enabled);
 int  mixer_get_surround_encode(void);
 
-// [main] hdmi_passthrough (Linux): stereo PCM processing for a TV or soundbar
+// [main] hdmi_passthrough: stereo PCM processing for a TV or soundbar
 // that does its own surround - mono sources widened, output on FL/FR only (see
 // mono_stereo_width.h). NOT Dolby/DTS bitstream passthrough. -1 = auto (on for
-// an HDMI PipeWire sink), 0 = off, 1 = on; anything else means auto. Set by the
-// emulator before mixer_init and resolved once by the Linux backend at Init;
-// the Windows backend ignores it.
+// an HDMI PipeWire sink on Linux, an HDMI/DisplayPort or S/PDIF endpoint on
+// Windows), 0 = off, 1 = on; anything else means auto. Set by the emulator
+// before mixer_init and resolved once by the backend at Init (Windows: SOUNDBAR
+// mode in XAudio2Backend::Init).
 void mixer_set_hdmi_passthrough(int mode);
 int  mixer_get_hdmi_passthrough(void);
 
@@ -1086,9 +1088,9 @@ void mixer_ramp_volume(int voice, int time_ms, int endvol);
 //   endfreq  - target frequency in Hz
 //
 // Note:
-//   Only effective for voice-path channels (backend voices). Software-mixed
-//   channels ignore frequency changes by design, matching the underlying
-//   mixer behavior.
+//   Works on voice-path and software-mixer channels alike: each step calls
+//   sample_set_freq, which sets the voice's frequency ratio or the mixer
+//   channel's step_q32.
 // -----------------------------------------------------------------------------
 void mixer_sweep_frequency(int voice, int time_ms, int endfreq);
 

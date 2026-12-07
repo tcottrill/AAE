@@ -27,6 +27,10 @@
 // One software voice. The backend hands mixer.cpp an opaque VoiceHandle*
 // that is really a pointer to one of these.
 struct SoftVoice {
+	// Largest source channel count the stereo output matrix covers. Voices
+	// with more channels than this keep the default channel-for-channel map.
+	static constexpr uint32_t kMaxMatrixSrc = 8;
+
 	std::vector<uint8_t> data;          // Backend-owned copy of the submitted PCM
 	uint32_t channels      = 1;
 	uint32_t sampleRate    = 44100;
@@ -39,6 +43,14 @@ struct SoftVoice {
 	bool     playing       = false;
 	bool     exitLoopReq   = false;     // VoiceExitLoop: finish this pass, then stop
 	uint32_t buffersQueued = 0;
+
+	// Stereo output matrix (VoiceSetOutputMatrix): outGain[o][s] is the gain
+	// from source channel s to output channel o (0 = L, 1 = R). Only used when
+	// hasMatrix is set; otherwise a mono voice feeds every output channel and a
+	// multi-channel voice maps channel-for-channel (the default, and exactly
+	// what a mono L=R=1 or stereo identity matrix produces).
+	bool     hasMatrix     = false;
+	float    outGain[2][kMaxMatrixSrc] = {};
 };
 
 class VoiceMixer {
@@ -58,6 +70,22 @@ public:
 	// Voices are owned here; the backend hands out opaque pointers to them.
 	SoftVoice* Create();
 	void       Destroy(SoftVoice* v);
+
+	// Fills v's stereo output matrix from an IAudioBackend::VoiceSetOutputMatrix
+	// call: srcChannels x dstChannels, DESTINATION-MAJOR (gain from source S to
+	// device channel D at matrix[srcChannels * D + S], see audio_backend.h).
+	// dstSpeakerBits names each device channel (SPEAKER_xxx values, device
+	// interleave order, dstBitCount entries); null means "0 = FL, 1 = FR".
+	// Device rows fold onto the stereo voice bus by speaker role: front L/R
+	// as they are, center and center-rear/height at 0.7071 to both sides,
+	// left/right surrounds at 0.7071 to their side, LFE dropped (the fold
+	// CaptureXAPO uses). Returns false, leaving v unchanged, when srcChannels
+	// does not match the voice or the matrix is unusable.
+	//
+	// Caller must hold LockVoices().
+	static bool SetStereoMatrix(SoftVoice& v, uint32_t srcChannels, uint32_t dstChannels,
+	                            const float* matrix,
+	                            const uint32_t* dstSpeakerBits, uint32_t dstBitCount);
 
 	// MUST be held by anything outside this class that touches a SoftVoice.
 	//
@@ -88,5 +116,7 @@ private:
 	std::vector<int32_t> m_acc;          // Reused accumulator, see MixInto
 	uint32_t m_outChannels = 2;
 	uint32_t m_outRate     = 44100;
-	float    m_master      = 0.80f;      // Matches mixer.cpp's default (~-1.9 dB)
+	// Placeholder only: mixer_init sets the real master (80% on the squared
+	// taper = 0.64 linear, about -3.9 dB) right after the backend starts.
+	float    m_master      = 0.64f;
 };

@@ -7,7 +7,7 @@
 // mame_layout.h - MAME .lay file parser and renderer
 //
 // Parses XML layout files (using tinyxml2), loads artwork textures
-// (using stb_image), generates procedural overlay/rect textures,
+// (using png_loader), generates procedural overlay/rect textures,
 // and renders the complete layout using OpenGL.
 //
 // Layer draw order matches MAME convention:

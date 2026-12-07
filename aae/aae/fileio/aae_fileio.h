@@ -71,8 +71,9 @@ struct RomModule
 #define ROM_LOAD_16         1
 // 4-bit PROMs (256x4 etc.): each source byte holds one nibble in its low four
 // bits. NIB_LOW merges it into bits 3-0 of the destination byte, NIB_HIGH into
-// bits 7-4, leaving the other nibble alone. A region is malloc'd, not
-// cleared, so a table must load both nibbles of every byte it uses.
+// bits 7-4, leaving the other nibble alone. A region is zeroed when it is
+// allocated (new_memory_region), so a table that loads only one nibble leaves
+// the other nibble 0.
 #define ROM_LOAD_NIB_LOW_T  2
 #define ROM_LOAD_NIB_HIGH_T 3
 #define ROM_REGION_START 999

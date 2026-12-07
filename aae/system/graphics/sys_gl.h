@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 // gl_basics.h
-// Basic OpenGL 2.1+ initialization and context management for Windows (GLEW/WGL)
+// Basic OpenGL 2.1+ initialization and context management for Windows (aae_gl loader/WGL)
 // -----------------------------------------------------------------------------
 
 #pragma once
@@ -8,10 +8,10 @@
 #define GL_BASICS_H
 
 #ifdef _WIN32
-#include "glew.h"
-#include "wglew.h"   // WGL entry points; Windows-only by definition
+#include "aae_gl.h"
+#include "aae_wgl.h"   // WGL entry points; Windows-only by definition
 #else
-#include <GL/glew.h>
+#include "aae_gl.h"
 #endif
 #include "sys_log.h"
 

@@ -3221,8 +3221,8 @@ void vkchain_load_layout(const struct AAEDriver* drv)
 //    site sits inside cpu_run, i.e. mid-frame, so that case is deferred to the
 //    next frame boundary via s_scanReloadPending (serviced in
 //    vkchain_set_render).
-//  * the texture is loaded stbi-FLIPPED, matching GL's load_texture
-//    (stbi_set_flip_vertically_on_load(1)); see RecordScanlines' V-direction
+//  * the texture is loaded FLIPPED, matching GL's load_texture
+//    (image_set_flip_vertically_on_load(1)); see RecordScanlines' V-direction
 //    note for why that matters for tiling phase. No mips: GL uses GL_NEAREST
 //    min/mag on this texture.
 // ---------------------------------------------------------------------------

@@ -448,10 +448,21 @@ static bool CreateSwapchain(VkContext& ctx)
 		}
 	}
 
-	// Present mode. FIFO is always available and is the vsync choice. With
-	// vsync off, prefer MAILBOX (no tearing, low latency), then IMMEDIATE.
+	// Present mode. The caller paces frames with its own frame limiter, so the
+	// present mode must not ALSO make the frame wait for the display.
+	//
+	// MAILBOX is preferred whether vsync is on or off: it swaps only on a
+	// refresh (no tearing) and never blocks. FIFO does block - not in present,
+	// but in the next frame's vkAcquireNextImageKHR - and that wait lands after
+	// the limiter has already slept. Two pacers on slightly different clocks
+	// then collide at random: measured 2026-12-06 as acquire spikes of up to
+	// 46 ms, a long frame followed by a 2 ms one, and audio running dry.
+	//
+	// Without MAILBOX the vsync setting decides the fallback: FIFO (vsync on,
+	// tear-free, may show that stutter) or IMMEDIATE (vsync off, may tear).
+	// FIFO is always available and is the last resort for both.
 	VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
-	if (!ctx.vsync && ctx.vkGetPhysicalDeviceSurfacePresentModesKHR_)
+	if (ctx.vkGetPhysicalDeviceSurfacePresentModesKHR_)
 	{
 		uint32_t pmCount = 0;
 		if (ctx.vkGetPhysicalDeviceSurfacePresentModesKHR_(ctx.phys, ctx.surface, &pmCount, nullptr) == VK_SUCCESS && pmCount > 0)
@@ -463,7 +474,7 @@ static bool CreateSwapchain(VkContext& ctx)
 				{
 					if (pm == VK_PRESENT_MODE_MAILBOX_KHR) { presentMode = pm; break; }
 				}
-				if (presentMode == VK_PRESENT_MODE_FIFO_KHR)
+				if (presentMode == VK_PRESENT_MODE_FIFO_KHR && !ctx.vsync)
 				{
 					for (auto pm : pms)
 					{

@@ -312,7 +312,7 @@ void VectorFont::SetOverrideViewport(bool enable)
 // ----
 void VectorFont::Begin()
 {
-	// Under Vulkan there is no GL context: every gl* below is a null GLEW
+	// Under Vulkan there is no GL context: every gl* below is a null GL loader
 	// pointer (first GUI frame crashed here before this guard). Vertex
 	// accumulation is CPU-side, so Begin has nothing to do on the VK chain.
 	if (active_renderer() == RENDERER_VULKAN)

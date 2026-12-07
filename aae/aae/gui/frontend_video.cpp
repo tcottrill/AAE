@@ -10,7 +10,9 @@
 
 #include <atomic>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -19,7 +21,8 @@
 #include "config.h"
 #include "sys_log.h"
 #include "path_helper.h"    // getpathM: the default folders beside the executable
-#include "stb_image.h"      // implementation is compiled in sys_texture.cpp
+#include "png_loader.h"     // PNG snapshots
+#include "jpeg_loader.h"    // JPG snapshots
 
 // Videos need FFmpeg. On Windows it is always built in (vendored headers and
 // import libraries, DLLs loaded on demand). Elsewhere it is built in when
@@ -149,6 +152,16 @@ namespace {
 			if (p.empty()) p = find_file(root.c_str(), name, ".jpg");
 		}
 		return p;
+	}
+
+	// True when the file starts with the 8-byte PNG signature.
+	bool file_is_png(const std::string& path)
+	{
+		static const unsigned char kSig[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+		unsigned char head[8] = {};
+		std::ifstream in(std::filesystem::path(path), std::ios::binary);
+		if (!in.read(reinterpret_cast<char*>(head), sizeof head)) return false;
+		return std::memcmp(head, kSig, sizeof head) == 0;
 	}
 
 	void clear_picture()
@@ -434,12 +447,23 @@ namespace fevid {
 		// a bad file is tried once and not on every frame.
 		s_showing = want;
 
+		// A snapshot is a .png or a .jpg. Choose the decoder by the file's own
+		// bytes, not its name: PNG goes to png_loader, anything else to jpeg_loader.
+		// Each decoder's result must be freed by its own free function.
+		const bool isPng = file_is_png(want);
 		int w = 0, h = 0, comp = 0;
-		unsigned char* img = stbi_load(want.c_str(), &w, &h, &comp, 4);
+		unsigned char* img = isPng
+			? png_loader::load(want.c_str(), &w, &h, &comp, 4)
+			: jpeg_loader::load(want.c_str(), &w, &h, &comp, 4);
 		if (!img || w <= 0 || h <= 0)
 		{
-			LOG_INFO("Preview: cannot read %s", want.c_str());
-			if (img) stbi_image_free(img);
+			const char* why = img ? nullptr : (isPng ? png_loader::failure_reason() : jpeg_loader::failure_reason());
+			LOG_INFO("Preview: cannot read %s%s%s", want.c_str(), why ? ": " : "", why ? why : "");
+			if (img)
+			{
+				if (isPng) png_loader::image_free(img);
+				else       jpeg_loader::image_free(img);
+			}
 			return;
 		}
 
@@ -455,7 +479,8 @@ namespace fevid {
 		for (int y = 0; y < outH; ++y)
 			for (int x = 0; x < outW; ++x)
 				pic[(size_t)y * outW + x] = src[(size_t)(y * step) * w + (x * step)] | 0xFF000000u;
-		stbi_image_free(img);
+		if (isPng) png_loader::image_free(img);
+		else       jpeg_loader::image_free(img);
 
 		std::lock_guard<std::mutex> lk(s_frameMutex);
 		s_front.swap(pic);

@@ -135,7 +135,7 @@ namespace Log {
 // must be launched from x64/Release (see the Task 6 report for the exact
 // command).
 // Separator is '/', not '\\'. Windows accepts forward slashes in every path
-// API this reaches (fopen, and miniz's fopen-based zip reader), while a
+// API this reaches (fopen, and zip_reader's std::ifstream file open), while a
 // backslash on Linux is an ordinary filename character - so the hardcoded
 // backslash this used to have produced "roms\asteroid.zip", a file that
 // simply does not exist, and every ROM load failed. One character, and it
@@ -189,8 +189,8 @@ void writeword(void*, UINT16) {}
 // --- ROM/sample zip + generic file access -----------------------------------
 // sys_fileio.cpp (loadZip/getLastZ*/loadFile/saveFile/fileExistsReadable) is
 // executable-side. load_roms() - the function this whole exercise is
-// built around - does NOT go through this path (it drives miniz directly;
-// see the CMakeLists.txt comment on why aae/system/3rdparty/miniz.c is
+// built around - does NOT go through this path (it drives ZipArchive directly;
+// see the CMakeLists.txt comment on why aae/system/util/zip_reader.cpp is
 // compiled straight into aae_headless). These are only reachable from
 // verify_rom()/load_ambient_samples()/load_hi_aae(), none of which
 // headless_main.cpp calls - but, same as the group above, aae_fileio.obj is
@@ -223,6 +223,7 @@ char* get_config_string(const char*, const char*, const char* szDefaultValue)
 int load_sample_from_buffer(const uint8_t*, size_t, const char*, bool) { return -1; }
 int load_sample_from_buffer_ex(const uint8_t*, size_t, const char*, bool, bool*) { return -1; }
 int load_silent_sample(const char*) { return -1; }
+void sample_remove(int) {}   // load_ambient_samples() drops a corrupt ambient sample
 
 // --- CCPU CPU core -----------------------------------------------------------
 // GENUINE MISPLACED FILE, not an OSD boundary leak: ccpu.cpp (Cinematronics

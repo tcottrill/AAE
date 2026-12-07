@@ -41,7 +41,7 @@
 #include <vector>
 
 // Shared PNG writer (fileio/texture_handler.cpp): snap/ creation, the
-// timestamped filename, stbi_write_png. Forward-declared rather than pulling
+// timestamped filename, png_loader::write_png. Forward-declared rather than pulling
 // texture_handler.h (and the driver headers behind it) into a Vulkan TU -
 // same style as renderer_dispatch.cpp's allegro_message declaration.
 bool snapshot_write_rgba8_png(const unsigned char* rgba, int width, int height);

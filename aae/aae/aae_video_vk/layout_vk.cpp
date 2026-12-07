@@ -22,7 +22,8 @@
 #include "sys_window.h"       // GetWindowSetup (aspect override)
 #include "sys_log.h"
 
-#include "stb_image.h"        // header-only; implementation lives in sys_texture.cpp
+#include "png_loader.h"
+#include "image_flip.h"
 #include "aae_fileio.h"       // load_zip_file / get_last_zip_file_size
 
 #include <algorithm>
@@ -781,8 +782,8 @@ namespace
     }
 
     // Mirror of Layout_LoadTextures: ZIP first, loose file second, then the
-    // procedural bake. No stbi vertical flip (GL calls
-    // stbi_set_flip_vertically_on_load(0) here too), so image row 0 is the
+    // procedural bake. No vertical flip on load (GL calls
+    // image_set_flip_vertically_on_load(0) here too), so image row 0 is the
     // texture's v=0 - which is what the quad UVs assume.
     void LoadLayoutTextures(VkContext& ctx, const std::string& zipFile,
                             const std::string& artworkDir)
@@ -804,8 +805,8 @@ namespace
                     if (zipData)
                     {
                         const size_t zipSize = get_last_zip_file_size();
-                        stbi_set_flip_vertically_on_load(0);
-                        imgData = stbi_load_from_memory(zipData, (int)zipSize, &w, &h, &channels, 4);
+                        image_set_flip_vertically_on_load(0);
+                        imgData = png_loader::load_from_memory(zipData, (int)zipSize, &w, &h, &channels, 4);
                         free(zipData);
                     }
                 }
@@ -813,8 +814,8 @@ namespace
                 if (!imgData)
                 {
                     const std::string fullPath = artworkDir + "/" + elem.imageFile;
-                    stbi_set_flip_vertically_on_load(0);
-                    imgData = stbi_load(fullPath.c_str(), &w, &h, &channels, 4);
+                    image_set_flip_vertically_on_load(0);
+                    imgData = png_loader::load(fullPath.c_str(), &w, &h, &channels, 4);
                 }
 
                 if (!imgData)
@@ -832,7 +833,7 @@ namespace
                 const bool ok = VK_CreateTextureRGBA8_UNORM_FromPixels(
                     ctx, imgData, (uint32_t)w, (uint32_t)h, tex,
                     /*generateMips=*/true, /*nearestFilter=*/false);
-                stbi_image_free(imgData);
+                png_loader::image_free(imgData);
 
                 if (!ok)
                 {

@@ -5,10 +5,8 @@
 // -----------------------------------------------------------------------------
 // vk_texture_loader.h - Minimal Vulkan texture loader for the front-end GUI.
 //
-// Loads an image (filesystem or zip-archived, via stb_image - already
-// vendored under system/3rdparty and linked from sys_texture.cpp's
-// STB_IMAGE_IMPLEMENTATION TU) and uploads it through sys_vk's UNORM texture
-// builder. UNORM, not SRGB: GUI art bytes pass straight through to the
+// Loads a PNG (filesystem or zip-archived, via png_loader) and uploads it
+// through sys_vk's UNORM texture builder. UNORM, not SRGB: GUI art bytes pass straight through to the
 // swapchain, matching the single sRGB encode-on-store the raster/vector VK
 // chains already rely on (see vulkan_renderer.cpp's format trace comment on
 // EnsureRasterRenderer).
@@ -34,7 +32,7 @@
 #include "sys_vk.h"   // VkContext, VkTexture
 
 // Loads 'filename' (from the zip archive 'archname' if non-null, else the
-// filesystem) into a freshly created VkTexture via stb_image + sys_vk's
+// filesystem) into a freshly created VkTexture via png_loader + sys_vk's
 // UNORM builder. Returns false (outTex left untouched) on any failure (file
 // missing, decode failure, GPU upload failure); logs via LOG_ERROR. Caller
 // owns outTex and must VK_DestroyTexture it eventually.

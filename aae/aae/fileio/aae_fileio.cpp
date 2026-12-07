@@ -1,16 +1,8 @@
 // -----------------------------------------------------------------------------
-// Game Engine Alpha - Generic Module
-// Generic component or utility file for the Game Engine Alpha project. This
-// file may contain helpers, shared utilities, or subsystems that integrate
-// seamlessly with the engine's rendering, audio, and gameplay frameworks.
-//
-// Integration:
-//   This library is part of the **Game Engine Alpha** project and is tightly
-//   integrated with its texture management, logging, and math utility systems.
-//
-// Usage:
-//   Include this module where needed. It is designed to work as a building block
-//   for engine subsystems such as rendering, input, audio, or game logic.
+// AAE - ROM set and sample file I/O
+// Loads and verifies a game's ROM set from its zip archives (own archive, then
+// the parent's), validates the driver's ROM table, and loads the per-game sample
+// archive into the mixer. Also holds the hiscore / NVRAM load and save helpers.
 //
 // License:
 //   This program is free software: you can redistribute it and/or modify
@@ -34,10 +26,12 @@
 #include <memory>
 #include <filesystem>
 #include <cstring>
+#include <cstdarg>
+#include <cstdint>
 
 #include "aae_fileio.h"
 #include "sys_log.h"
-#include "miniz.h"
+#include "zip_reader.h"
 #include "aae_mame_driver.h"
 #include "memory.h"
 #include "path_helper.h"
@@ -48,7 +42,8 @@
 #include <set>
 #include <vector>
 
-#define DEBUG_LOG 1
+// Verbose ROM-loader logging (DLOG lines); uncomment this define to turn it back on.
+//#define DEBUG_LOG 1
 
 #ifdef DEBUG_LOG
 #define DLOG(msg, ...) LOG_INFO(msg, ##__VA_ARGS__)
@@ -62,11 +57,17 @@ CSHA1 sha1;
 bool file_exists(const std::string& filename)
 {
     // You could also just call fileExistsReadable(filename.c_str());
-    return std::filesystem::exists(filename) && std::filesystem::is_regular_file(filename);
+    // error_code overloads: no throw on a bad path or an access error.
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(filename, ec);
+    if (ec || !exists) return false;
+    const bool regular = std::filesystem::is_regular_file(filename, ec);
+    return !ec && regular;
 }
 
 bool file_exists(const char* filename)
 {
+    if (!filename) return false;
     return file_exists(std::string(filename));
 }
 
@@ -178,36 +179,43 @@ void generic_nvram_handler(void* file, int read_or_write)
 
 // -----------------------------------------------------------------------------
 // find_file_by_crc
-// Linear scan of an open zip's central directory for an entry whose CRC32
+// Linear scan of an open zip's directory for an entry whose CRC32
 // matches `crc`. Used as the fallback lookup when a ROM file was renamed
 // (or the set only differs from its parent by filename) but the content is
 // identical to what the RomModule table expects. `crc` == 0 is treated as
 // "unknown" and never matches, matching the RomModule convention elsewhere
 // in this file (crc == 0 skips the CRC check).
 // -----------------------------------------------------------------------------
-static mz_uint find_file_by_crc(mz_zip_archive* zip, unsigned int crc)
+static const ZipEntry* find_file_by_crc(const ZipArchive& zip, unsigned int crc)
 {
-    if (!zip || !crc) return (mz_uint)-1;
-    mz_uint numFiles = mz_zip_reader_get_num_files(zip);
-    for (mz_uint i = 0; i < numFiles; ++i)
-    {
-        mz_zip_archive_file_stat st;
-        if (!mz_zip_reader_file_stat(zip, i, &st)) continue;
-        if (st.m_crc32 == crc) return i;
-    }
-    return (mz_uint)-1;
+    if (!crc) return nullptr;
+    return zip.findCrc(crc);
 }
 
-// Resolves the on-disk zip path for a ROM archive base name, trying the
-// configured mame_rom_path first, then the default roms path. Returns true
-// and fills `outPath` if the zip exists.
+// The one rule for locating a ROM archive "<name>.zip": when config.exrompath is
+// non-null and non-empty, try "<exrompath>/<name>.zip" (trailing slashes and
+// backslashes of exrompath removed); if that file does not exist, or exrompath
+// is null/empty, use "<getpathM("roms")>/<name>.zip". Returns the path chosen;
+// `usedFallback` (optional) is set when the exrompath candidate was not used.
+static std::string locate_rom_zip(const char* name, bool* usedFallback = nullptr)
+{
+    if (usedFallback) *usedFallback = false;
+    if (config.exrompath && config.exrompath[0])
+    {
+        std::string ex = config.exrompath;
+        while (ex.size() > 1 && (ex.back() == '/' || ex.back() == '\\')) ex.pop_back();
+        std::string path = ex + "/" + name + ".zip";
+        if (file_exists(path)) return path;
+    }
+    if (usedFallback) *usedFallback = true;
+    return getpathM("roms", 0) + "/" + name + ".zip";
+}
+
+// Resolves the on-disk zip path for a ROM archive base name (see
+// locate_rom_zip). Returns true and fills `outPath` if the zip exists.
 static bool resolve_rom_zip_path(const char* archname, std::string& outPath)
 {
-    outPath = (config.exrompath && config.exrompath[0]) ? config.exrompath : "roms";
-    outPath.append("/").append(archname).append(".zip");
-    if (file_exists(outPath)) return true;
-
-    outPath = getpathM("roms", 0) + "/" + archname + ".zip";
+    outPath = locate_rom_zip(archname);
     return file_exists(outPath);
 }
 
@@ -223,22 +231,23 @@ int verify_rom(const char* archname, const char* parentname, const struct RomMod
     if (!archname || !p) return 4;
 
     const auto& rom = p[romnum];
-    LOG_INFO("Trying to verify ROM %s", rom.filename);
 
     if (!rom.filename || rom.filename == (char*)-1 || rom.filename == (char*)-2)
         return 4;
     if (rom.loadAddr == ROM_REGION_START || rom.loadAddr == 0x999)
         return 4;
 
+    LOG_INFO("Trying to verify ROM %s", rom.filename);
+
     std::string ownPath;
     bool ownExists = resolve_rom_zip_path(archname, ownPath);
 
-    mz_zip_archive ownZip;
-    memset(&ownZip, 0, sizeof(ownZip));
-    bool ownOpen = ownExists && mz_zip_reader_init_file(&ownZip, ownPath.c_str(), 0);
+    ZipArchive ownZip;
+    bool ownOpen = ownExists && ownZip.open(ownPath);
+    if (ownExists && !ownOpen)
+        LOG_INFO("ROM ZIP unreadable: %s (%s)", ownPath.c_str(), ownZip.errorText().c_str());
 
-    mz_zip_archive parentZip;
-    memset(&parentZip, 0, sizeof(parentZip));
+    ZipArchive parentZip;
     bool parentOpen = false;
     std::string parentPath;
 
@@ -247,36 +256,39 @@ int verify_rom(const char* archname, const char* parentname, const struct RomMod
         return 5; // NOZIP
     }
 
-    mz_zip_archive* srcZip = nullptr;
-    mz_uint fileIndex = (mz_uint)-1;
+    ZipArchive* srcZip = nullptr;
+    const ZipEntry* entry = nullptr;
     int method = 0; // 0 = own by name, 1 = own by CRC, 2 = parent by name, 3 = parent by CRC
 
     if (ownOpen) {
-        fileIndex = mz_zip_reader_locate_file(&ownZip, rom.filename, 0, 0);
-        if (fileIndex == (mz_uint)-1) {
-            fileIndex = find_file_by_crc(&ownZip, rom.crc);
+        entry = ownZip.find(rom.filename);
+        if (!entry) {
+            entry = find_file_by_crc(ownZip, rom.crc);
             method = 1;
         }
-        if (fileIndex != (mz_uint)-1) srcZip = &ownZip;
+        if (entry) srcZip = &ownZip;
     }
 
-    if (fileIndex == (mz_uint)-1 && parentname) {
-        if (resolve_rom_zip_path(parentname, parentPath))
-            parentOpen = mz_zip_reader_init_file(&parentZip, parentPath.c_str(), 0);
+    if (!entry && parentname) {
+        if (resolve_rom_zip_path(parentname, parentPath)) {
+            parentOpen = parentZip.open(parentPath);
+            if (!parentOpen)
+                LOG_INFO("ROM ZIP unreadable: %s (%s)", parentPath.c_str(), parentZip.errorText().c_str());
+        }
 
         if (parentOpen) {
-            fileIndex = mz_zip_reader_locate_file(&parentZip, rom.filename, 0, 0);
+            entry = parentZip.find(rom.filename);
             method = 2;
-            if (fileIndex == (mz_uint)-1) {
-                fileIndex = find_file_by_crc(&parentZip, rom.crc);
+            if (!entry) {
+                entry = find_file_by_crc(parentZip, rom.crc);
                 method = 3;
             }
-            if (fileIndex != (mz_uint)-1) srcZip = &parentZip;
+            if (entry) srcZip = &parentZip;
         }
     }
 
     int result;
-    if (fileIndex == (mz_uint)-1 || !srcZip) {
+    if (!entry || !srcZip) {
         if (!ownOpen && !parentOpen) {
             LOG_INFO("ROM ZIP not found: %s", ownPath.c_str());
             result = 5; // NOZIP
@@ -292,20 +304,19 @@ int verify_rom(const char* archname, const char* parentname, const struct RomMod
                 (method == 1 || method == 3) ? "CRC" : "name");
         }
 
-        mz_zip_archive_file_stat st;
-        if (!mz_zip_reader_file_stat(srcZip, fileIndex, &st)) {
-            LOG_INFO("Could not stat ROM in zip: %s", rom.filename);
-            result = 4;
-        }
-        else {
-            unsigned int actualSize = (unsigned int)st.m_uncomp_size;
-            if (actualSize != static_cast<unsigned int>(rom.romSize)) {
+        {
+            // The real entry size is used for the read and the hashes below. A ROM
+            // followed by a ROM_CONTINUE legitimately differs from this entry's
+            // romSize (same exemption as load_roms and validate_rom_set).
+            unsigned int actualSize = (unsigned int)entry->size;
+            const bool followedByContinue = (p[romnum + 1].filename == (char*)-2);
+            if (actualSize != static_cast<unsigned int>(rom.romSize) && !followedByContinue) {
                 LOG_INFO("ROM size mismatch: %s expected %d, got %u", rom.filename, rom.romSize, actualSize);
                 result = 3; // BADSIZE
             }
             else {
-                unsigned char* buf = (unsigned char*)malloc(actualSize);
-                if (!buf || !mz_zip_reader_extract_to_mem(srcZip, fileIndex, buf, actualSize, 0)) {
+                std::vector<uint8_t> buf;
+                if (!srcZip->read(*entry, buf)) {   // also checks the zip's CRC
                     LOG_INFO("ROM file failed to extract from zip: %s", rom.filename);
                     result = 4;
                 }
@@ -313,7 +324,7 @@ int verify_rom(const char* archname, const char* parentname, const struct RomMod
                     result = 1; // OK
 
                     if (rom.sha) {
-                        const char* calcSha = sha1.CalculateHash(buf, actualSize);
+                        const char* calcSha = sha1.CalculateHash(buf.data(), actualSize);
                         if (strcmp(calcSha, rom.sha) != 0) {
                             LOG_INFO("ROM SHA1 mismatch: %s expected %s", rom.filename, rom.sha);
                             result = 0; // BAD?
@@ -324,28 +335,37 @@ int verify_rom(const char* archname, const char* parentname, const struct RomMod
                     // expected CRC by construction; only re-check it for
                     // ROMs found by name, same as before this fallback existed.
                     if (result == 1 && rom.crc && (method == 0 || method == 2)) {
-                        unsigned int fileCrc = st.m_crc32;
+                        unsigned int fileCrc = entry->crc;
                         if (fileCrc != rom.crc) {
                             LOG_INFO("ROM CRC mismatch: %s expected %08X, got %08X", rom.filename, rom.crc, fileCrc);
                             result = 0; // BAD?
                         }
                     }
                 }
-                if (buf) free(buf);
             }
         }
     }
 
-    if (ownOpen) mz_zip_reader_end(&ownZip);
-    if (parentOpen) mz_zip_reader_end(&parentZip);
-    return result;
+    return result;   // the archives close as ownZip/parentZip go out of scope
 }
 
 int verify_sample(const char** samples, int num)
 {
-    if (!samples || !samples[num]) return 4;
+    if (!samples || !samples[0] || !samples[num]) return 4;
 
-    std::string sampleZip = getpathM("samples", 0) + std::string("/") + samples[0] + ".zip";
+    // samples[0] is the archive name as load_samples_batch uses it, normally
+    // already "<game>.zip"; append the extension only when it is missing.
+    std::string archiveName = samples[0];
+    {
+        const size_t n = archiveName.size();
+        const bool hasZip = n >= 4 &&
+            (archiveName[n - 4] == '.') &&
+            (archiveName[n - 3] == 'z' || archiveName[n - 3] == 'Z') &&
+            (archiveName[n - 2] == 'i' || archiveName[n - 2] == 'I') &&
+            (archiveName[n - 1] == 'p' || archiveName[n - 1] == 'P');
+        if (!hasZip) archiveName += ".zip";
+    }
+    std::string sampleZip = getpathM("samples", 0) + std::string("/") + archiveName;
     if (!file_exists(sampleZip)) {
         LOG_INFO("Sample ZIP not found: %s", sampleZip.c_str());
         return 5; // NOZIP
@@ -378,27 +398,28 @@ namespace
         std::string    name;          // "foo.zip"
         bool           exists = false;
         bool           open = false;
-        mz_zip_archive zip;
+        ZipArchive     zip;
+        std::string    openError;     // why an existing archive could not be opened
     };
 
     void probe_rom_zip(const char* base, RomZipProbe& p)
     {
-        memset(&p.zip, 0, sizeof(p.zip));
         p.name = std::string(base) + ".zip";
 
         // Same two places load_roms opens from.
-        std::string path = std::string(config.exrompath ? config.exrompath : "") + "/" + p.name;
-        if (!file_exists(path))
-            path = getpathM("roms", 0) + "/" + p.name;
+        std::string path = locate_rom_zip(base);
 
         p.exists = file_exists(path);
         if (p.exists)
-            p.open = mz_zip_reader_init_file(&p.zip, path.c_str(), 0) != 0;
+        {
+            p.open = p.zip.open(path);
+            if (!p.open) p.openError = p.zip.errorText();
+        }
     }
 
     void close_rom_zip(RomZipProbe& p)
     {
-        if (p.open) mz_zip_reader_end(&p.zip);
+        p.zip.close();
         p.open = false;
     }
 
@@ -416,7 +437,8 @@ namespace
     std::string describe_bad_archive(const RomZipProbe& p)
     {
         if (p.exists)
-            return p.name + ": unreadable or corrupt archive";
+            return p.name + ": unreadable or corrupt archive" +
+                (p.openError.empty() ? std::string() : " (" + p.openError + ")");
         return p.name + " NOT FOUND (searched " + rom_search_places() + ")";
     }
 
@@ -472,24 +494,25 @@ static bool validate_rom_set(const char* archname, const char* parentname,
         if (!p[i].filename) continue;
 
         const char* fname = p[i].filename;
-        mz_zip_archive* src = nullptr;
+        const ZipEntry* ent = nullptr;
         const char* srcName = nullptr;
-        mz_uint idx = (mz_uint)-1;
 
+        // Same calls, same order as load_roms: own by name, own by CRC (when
+        // crc != 0), parent by name, parent by CRC.
         if (own.open)
         {
-            idx = mz_zip_reader_locate_file(&own.zip, fname, 0, 0);
-            if (idx == (mz_uint)-1) idx = find_file_by_crc(&own.zip, p[i].crc);
-            if (idx != (mz_uint)-1) { src = &own.zip; srcName = own.name.c_str(); }
+            ent = own.zip.find(fname);
+            if (!ent && p[i].crc) ent = own.zip.findCrc(p[i].crc);
+            if (ent) srcName = own.name.c_str();
         }
-        if (idx == (mz_uint)-1 && parentname && ensure_parent())
+        if (!ent && parentname && ensure_parent())
         {
-            idx = mz_zip_reader_locate_file(&parent.zip, fname, 0, 0);
-            if (idx == (mz_uint)-1) idx = find_file_by_crc(&parent.zip, p[i].crc);
-            if (idx != (mz_uint)-1) { src = &parent.zip; srcName = parent.name.c_str(); }
+            ent = parent.zip.find(fname);
+            if (!ent && p[i].crc) ent = parent.zip.findCrc(p[i].crc);
+            if (ent) srcName = parent.name.c_str();
         }
 
-        if (idx == (mz_uint)-1 || !src)
+        if (!ent)
         {
             std::string where;
             if (own.open) where = own.name;
@@ -505,19 +528,12 @@ static bool validate_rom_set(const char* archname, const char* parentname,
             continue;
         }
 
-        mz_zip_archive_file_stat st;
-        if (!mz_zip_reader_file_stat(src, idx, &st))
-        {
-            add_problem(std::string(fname) + ": cannot read archive entry in " + srcName + " (corrupt archive?)");
-            continue;
-        }
-
         // Same size rule as the load loop: a ROM_CONTINUE entry after this one
         // means the file legitimately differs from this entry's size.
-        if ((mz_uint64)p[i].romSize != st.m_uncomp_size && p[i + 1].filename != (char*)-2)
+        if ((uint64_t)p[i].romSize != ent->size && p[i + 1].filename != (char*)-2)
         {
             add_problem(std::string(fname) + " WRONG SIZE: expected " + std::to_string(p[i].romSize) +
-                " bytes, found " + std::to_string((unsigned long long)st.m_uncomp_size) + " in " + srcName);
+                " bytes, found " + std::to_string((unsigned long long)ent->size) + " in " + srcName);
         }
     }
 
@@ -528,35 +544,40 @@ static bool validate_rom_set(const char* archname, const char* parentname,
 
 // -----------------------------------------------------------------------------
 // load_roms
-// This requires complex iteration over the ZIP file which sys_fileio (loadZip)
-// does not support (it only supports loading one specific file).
-// Therefore, we keep the direct miniz implementation here, but clean it up.
+// Needs more than sys_fileio's loadZip (one named file out of one archive): it
+// keeps the own and parent archives open for the whole table, finds each ROM by
+// name then by CRC (own archive first, then the parent's), and re-reads the
+// same entry for ROM_RELOAD. Uses ZipArchive (zip_reader.h) directly.
 // -----------------------------------------------------------------------------
+
+// printf into a std::string (error detail lines).
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 1, 2)))
+#endif
+static std::string strf(const char* fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    return std::string(buf);
+}
+
+// <exrompath>/<name>.zip, else <roms>/<name>.zip
+static std::string rom_zip_path(const char* name, bool log_fallback = false)
+{
+    bool usedFallback = false;
+    std::string path = locate_rom_zip(name, &usedFallback);
+    if (usedFallback && log_fallback)
+    {
+        DLOG("Rom not found in external path, looking in rom folder");
+    }
+    return path;
+}
+
 int load_roms(const char* archname, const char* parentname, const struct RomModule* p)
 {
-    mz_bool status;
-    mz_uint file_index = -1;
-    mz_zip_archive zip_archive;         // own archive
-    mz_zip_archive parent_zip_archive;  // parent archive (opened lazily)
-    mz_zip_archive_file_stat file_stat;
-    std::string temppath;
-    unsigned char* zipdata = 0;
-    const char* shatest = 0;
-    const char* last_reload_filename = nullptr;
-    mz_zip_archive* last_source_zip = nullptr;  // archive that supplied the preceding real ROM (for ROM_RELOAD)
-    mz_uint last_source_index = (mz_uint)-1;    // its file index in that archive (for ROM_RELOAD)
-    mz_zip_archive* src_zip = nullptr;          // archive the current entry was actually found in
-    int skip = 0;
-    int ret = EXIT_SUCCESS;
-    int i, j = 0;
-    int crc = 0;
-    int cpunum = 0;
-    int region = 0;
-    unsigned int current_uncomp_size = 0;
-    bool own_open = false;
-    bool parent_open = false;
-    bool parent_attempted = false;
-
     // Read-only pre-pass: report EVERY unusable ROM before anything is loaded.
     {
         std::vector<std::string> problems;
@@ -573,268 +594,308 @@ int load_roms(const char* archname, const char* parentname, const struct RomModu
         }
     }
 
-    temppath = config.exrompath;
-    temppath.append("/");
-    temppath.append(archname);
-    temppath.append(".zip");
+    ZipArchive own, parent;
+    bool own_open = false, parent_open = false, parent_attempted = false;
 
-    if (!file_exists(temppath.c_str())) {
-        DLOG("Rom not found in external path, looking in rom folder");
-        temppath = getpathM("roms", 0) + "/" + archname + ".zip";
+    const std::string ownpath = rom_zip_path(archname, true);
+    DLOG("ROM Path: %s", ownpath.c_str());
+    const bool own_exists = file_exists(ownpath.c_str());
+    if (own_exists)
+    {
+        own_open = own.open(ownpath);
+        if (!own_open) LOG_ERROR("%s: %s", ownpath.c_str(), own.errorText().c_str());
     }
 
-    DLOG("ROM Path: %s", temppath.c_str());
-
-    memset(&zip_archive, 0, sizeof(zip_archive));
-    memset(&parent_zip_archive, 0, sizeof(parent_zip_archive));
-
-    if (file_exists(temppath.c_str()))
-        own_open = mz_zip_reader_init_file(&zip_archive, temppath.c_str(), 0) != 0;
-
-    // Opens the parent archive on first use only. A MAME merged set keeps
-    // clone ROMs inside the parent zip, so this is also how we recover when
-    // the own zip doesn't exist at all (own_open == false below).
+    // Opens the parent archive on first use only (merged sets keep clone ROMs
+    // in the parent zip; also the fallback when the own zip is missing).
     auto open_parent_if_needed = [&]() -> bool {
         if (parent_attempted) return parent_open;
         parent_attempted = true;
         if (!parentname) return false;
-
-        std::string parentpath = config.exrompath;
-        parentpath.append("/").append(parentname).append(".zip");
-        if (!file_exists(parentpath.c_str()))
-            parentpath = getpathM("roms", 0) + "/" + parentname + ".zip";
-
+        const std::string parentpath = rom_zip_path(parentname);
         if (!file_exists(parentpath.c_str())) return false;
-
-        parent_open = mz_zip_reader_init_file(&parent_zip_archive, parentpath.c_str(), 0) != 0;
+        parent_open = parent.open(parentpath);
         if (parent_open) LOG_INFO("Opened parent archive: %s.zip", parentname);
+        else LOG_ERROR("%s: %s", parentpath.c_str(), parent.errorText().c_str());
         return parent_open;
     };
 
-    if (!own_open) {
-        if (!open_parent_if_needed()) {
+    if (!own_open)
+    {
+        if (!open_parent_if_needed())
+        {
             LOG_ERROR("Zip File %s failed to open. Archive missing?", archname);
             procres_fatal(AAE_EXIT_MISSING_FILES,
                 "AAE: unable to start game \"%s\": required ROM files unavailable.", rom_game_name(archname));
             procres_detail("%s.zip NOT FOUND or unreadable (searched %s)", archname, rom_search_places().c_str());
             return EXIT_FAILURE;
         }
-        LOG_INFO("Archive %s.zip not found; loading from parent archive %s.zip instead", archname, parentname);
+        if (own_exists)
+            LOG_INFO("Archive %s.zip could not be read; loading from parent archive %s.zip instead", archname, parentname);
+        else
+            LOG_INFO("Archive %s.zip not found; loading from parent archive %s.zip instead", archname, parentname);
     }
 
-    DLOG("ROM_START(%s)", archname);
-    // LOG_INFO("starting with romsize = %d romsize 1 = %d", p[0].romSize, p[1].romSize);
+    std::vector<uint8_t> zipdata;                 // kept for the ROM_CONTINUE entries that follow
+    ZipArchive* src_zip = nullptr;                // archive the current entry came from
+    const ZipEntry* entry = nullptr;
+    ZipArchive* last_source_zip = nullptr;        // what supplied the preceding real ROM (ROM_RELOAD)
+    const ZipEntry* last_source_entry = nullptr;
+    const char* last_reload_filename = nullptr;
+    int cpunum = 0, region = 0;
 
-    for (i = 0; p[i].romSize > 0; i += 1)
+    // Every failure after the archives are open ends here: the same three
+    // headlines as before, one detail line, and the closing log line the old
+    // "goto end" path printed.
+    enum FailKind { FAIL_UNAVAILABLE, FAIL_UNUSABLE, FAIL_DRIVER };
+    auto fail = [&](FailKind kind, const std::string& detail) -> int {
+        switch (kind)
+        {
+        case FAIL_UNAVAILABLE:
+            procres_fatal(AAE_EXIT_MISSING_FILES,
+                "AAE: unable to start game \"%s\": required ROM files unavailable.", rom_game_name(archname));
+            break;
+        case FAIL_UNUSABLE:
+            procres_fatal(AAE_EXIT_MISSING_FILES,
+                "AAE: unable to start game \"%s\": required ROM files unusable.", rom_game_name(archname));
+            break;
+        default:
+            procres_fatal(AAE_EXIT_FATAL, "AAE: driver error in ROM table for game \"%s\"", rom_game_name(archname));
+            break;
+        }
+        procres_detail("%s", detail.c_str());
+        LOG_INFO("Finished loading roms");
+        return EXIT_FAILURE;
+    };
+
+    DLOG("ROM_START(%s)", archname);
+    for (int i = 0; p[i].romSize > 0; i++)
     {
         if (p[i].loadAddr == ROM_REGION_START)
         {
             new_memory_region(p[i].loadtype, p[i].romSize, p[i].disposable);
             cpunum = p[i].loadtype;
+            // A ROM_RELOAD may only repeat a ROM from its own region.
+            last_source_zip = nullptr;
+            last_source_entry = nullptr;
+            last_reload_filename = nullptr;
+            continue;
         }
-        else {
-            if (p[i].filename == (char*)-2) { goto gohere; } // ROM_CONTINUE
 
-            if (p[i].filename == (char*)-1) // ROM_RELOAD
+        const bool is_continue = p[i].filename == (char*)-2;
+        const bool is_reload = p[i].filename == (char*)-1;
+        int skip = 0;
+
+        // Name for messages about this entry (a continue or reload has no name of its own).
+        const char* shown = "<null>";
+        if (is_continue)
+        {
+            int k = i - 1;
+            while (k >= 0 && p[k].filename == (char*)-2) --k;
+            shown = (k >= 0 && p[k].filename && p[k].filename != (char*)-1) ? p[k].filename
+                : (last_reload_filename ? last_reload_filename : "<continue>");
+        }
+        else if (is_reload)
+        {
+            // last_reload_filename is set below, before the first message that uses it
+            shown = "<reload>";
+        }
+        else if (p[i].filename)
+        {
+            shown = p[i].filename;
+        }
+
+        if (is_continue)
+        {
+            // cumulative offset of the preceding chunks (multi-way ROM_CONTINUE, e.g. dkongjr 5c/5e)
+            for (int k = i - 1; k >= 0; --k)
             {
-                // Reuse the exact archive + file index that supplied the preceding
-                // real ROM, rather than re-locating it by name: if that ROM was
-                // found via the CRC fallback (own or parent), its on-disk filename
-                // differs from what the RomModule table expects, so a by-name
-                // lookup here would fail even though we already know exactly
-                // which zip entry to re-read. last_reload_filename is kept only
-                // for logging.
-                if (last_reload_filename == 0) last_reload_filename = p[i - 1].filename;
+                skip += p[k].romSize;
+                if (p[k].filename != (char*)-2) break;
+            }
+        }
+        else
+        {
+            if (is_reload)
+            {
+                // Reuse the exact entry that supplied the preceding ROM (it may have
+                // been found by CRC under another name).
+                // Table-shape check: needs a preceding entry in the same region
+                // (not a region header) and a real ROM remembered from it.
+                if (i == 0 || p[i - 1].loadAddr == ROM_REGION_START ||
+                    !last_source_zip || !last_source_entry)
+                {
+                    LOG_ERROR("ROM_RELOAD at entry %d has no preceding ROM in its region", i);
+                    return fail(FAIL_DRIVER, strf("ROM_RELOAD at entry %d (load address 0x%04x, size 0x%x) has no preceding ROM in the same region to reload",
+                        i, p[i].loadAddr, (unsigned)p[i].romSize));
+                }
+                // last_reload_filename is set when the real ROM loads, so it is
+                // never a ROM_RELOAD / ROM_CONTINUE sentinel.
+                shown = last_reload_filename ? last_reload_filename : "<reload>";
                 src_zip = last_source_zip;
-                file_index = last_source_index;
+                entry = last_source_entry;
                 LOG_INFO("ROM_RELOAD(0x%04x, 0x%04x)", p[i].loadAddr, p[i].romSize);
             }
             else
             {
-                LOG_INFO("Starting to load Rom: %s", p[i].filename);
-                last_reload_filename = nullptr;
-
-                file_index = (mz_uint)-1;
+                LOG_INFO("Starting to load Rom: %s", shown);
+                last_reload_filename = p[i].filename;   // a real name (or null), never a sentinel
                 src_zip = nullptr;
-                int method = 0; // 0 own/name, 1 own/CRC, 2 parent/name, 3 parent/CRC
+                entry = nullptr;
+                int method = 0;   // 0 own/name, 1 own/CRC, 2 parent/name, 3 parent/CRC
 
-                if (own_open) {
-                    file_index = mz_zip_reader_locate_file(&zip_archive, p[i].filename, 0, 0);
-                    if (file_index == (mz_uint)-1) {
-                        file_index = find_file_by_crc(&zip_archive, p[i].crc);
-                        method = 1;
-                    }
-                    if (file_index != (mz_uint)-1) src_zip = &zip_archive;
+                if (own_open)
+                {
+                    if (p[i].filename) entry = own.find(p[i].filename);
+                    if (!entry && p[i].crc) { entry = own.findCrc(p[i].crc); method = 1; }
+                    if (entry) src_zip = &own;
                 }
-
-                if (file_index == (mz_uint)-1 && open_parent_if_needed()) {
-                    file_index = mz_zip_reader_locate_file(&parent_zip_archive, p[i].filename, 0, 0);
+                if (!entry && open_parent_if_needed())
+                {
+                    if (p[i].filename) entry = parent.find(p[i].filename);
                     method = 2;
-                    if (file_index == (mz_uint)-1) {
-                        file_index = find_file_by_crc(&parent_zip_archive, p[i].crc);
-                        method = 3;
-                    }
-                    if (file_index != (mz_uint)-1) src_zip = &parent_zip_archive;
+                    if (!entry && p[i].crc) { entry = parent.findCrc(p[i].crc); method = 3; }
+                    if (entry) src_zip = &parent;
                 }
-
-                if (file_index != (mz_uint)-1 && method != 0) {
-                    LOG_INFO("ROM %s supplied by %s archive via %s", p[i].filename,
-                        (method == 2 || method == 3) ? "parent" : "own",
-                        (method == 1 || method == 3) ? "CRC" : "name");
-                }
+                if (entry && method != 0)
+                    LOG_INFO("ROM %s supplied by %s archive via %s", shown,
+                        method >= 2 ? "parent" : "own", (method & 1) ? "CRC" : "name");
 
                 last_source_zip = src_zip;
-                last_source_index = file_index;
+                last_source_entry = entry;
             }
 
-            if (file_index == (mz_uint)-1 || !src_zip) {
-                LOG_ERROR("File not found in zip: %s", p[i].filename ? p[i].filename : "<null>");
-                if (p[i].filename == (char*)-1)
-                {
+            if (!entry || !src_zip)
+            {
+                LOG_ERROR("File not found in zip: %s", shown);
+                if (is_reload)
                     // ROM_RELOAD with no preceding source: the driver table is wrong.
-                    procres_fatal(AAE_EXIT_FATAL, "AAE: driver error in ROM table for game \"%s\"", rom_game_name(archname));
-                    procres_detail("ROM_RELOAD at entry %d has no preceding ROM to reload", i);
-                }
-                else
-                {
-                    procres_fatal(AAE_EXIT_MISSING_FILES,
-                        "AAE: unable to start game \"%s\": required ROM files unavailable.", rom_game_name(archname));
-                    if (parentname)
-                        procres_detail("%s NOT FOUND (searched %s.zip, %s.zip)",
-                            p[i].filename ? p[i].filename : "<null>", archname, parentname);
-                    else
-                        procres_detail("%s NOT FOUND (searched %s.zip)",
-                            p[i].filename ? p[i].filename : "<null>", archname);
-                }
-                ret = EXIT_FAILURE;
-                goto end;
+                    return fail(FAIL_DRIVER, strf("ROM_RELOAD at entry %d has no preceding ROM to reload", i));
+                if (parentname)
+                    return fail(FAIL_UNAVAILABLE, strf("%s NOT FOUND (searched %s.zip, %s.zip)", shown, archname, parentname));
+                return fail(FAIL_UNAVAILABLE, strf("%s NOT FOUND (searched %s.zip)", shown, archname));
             }
 
-            if (config.debug_profile_code) {
-                if (last_reload_filename) LOG_INFO("Loading Rom: %s", last_reload_filename);
-                else if (p[i].filename)   LOG_INFO("Loading Rom: %s", p[i].filename);
-            }
+            if (config.debug_profile_code) LOG_INFO("Loading Rom: %s", shown);
 
-            status = mz_zip_reader_file_stat(src_zip, file_index, &file_stat);
-            if (status != MZ_TRUE)
+            if ((uint64_t)p[i].romSize != entry->size && p[i + 1].filename != (char*)-2)   // not followed by ROM_CONTINUE
             {
-                LOG_ERROR("Could not read file in Zip, corrupt?");
-                procres_fatal(AAE_EXIT_MISSING_FILES,
-                    "AAE: unable to start game \"%s\": required ROM files unusable.", rom_game_name(archname));
-                procres_detail("%s: cannot read archive entry (corrupt archive?)", p[i].filename && p[i].filename != (char*)-1 ? p[i].filename : (last_reload_filename ? last_reload_filename : "<reload>"));
-                ret = EXIT_FAILURE; goto end;
+                LOG_ERROR("Warning: File Size Mismatch, check your rom definition and romset.");
+                return fail(FAIL_UNUSABLE, strf("%s WRONG SIZE: expected %d bytes, found %llu",
+                    shown, p[i].romSize, (unsigned long long)entry->size));
             }
 
-            // CHANGED: Assignment only, declaration moved to top
-            current_uncomp_size = (unsigned int)file_stat.m_uncomp_size;
-
-            if ((mz_uint64)p[i].romSize != file_stat.m_uncomp_size)
+            if (!src_zip->read(*entry, zipdata))   // decompresses and checks the zip's CRC
             {
-                if (p[i + 1].filename != (char*)-2) // Not ROM_CONTINUE
-                {
-                    LOG_ERROR("Warning: File Size Mismatch, check your rom definition and romset.");
-                    procres_fatal(AAE_EXIT_MISSING_FILES,
-                        "AAE: unable to start game \"%s\": required ROM files unusable.", rom_game_name(archname));
-                    procres_detail("%s WRONG SIZE: expected %d bytes, found %llu",
-                        p[i].filename && p[i].filename != (char*)-1 ? p[i].filename : (last_reload_filename ? last_reload_filename : "<reload>"),
-                        p[i].romSize, (unsigned long long)file_stat.m_uncomp_size);
-                    ret = EXIT_FAILURE; goto end;
-                }
+                LOG_ERROR("%s: %s", shown, src_zip->errorText().c_str());
+                return fail(FAIL_UNUSABLE, strf("%s: extraction failed (%s)", shown, src_zip->errorText().c_str()));
             }
 
-            zipdata = (unsigned char*)malloc(current_uncomp_size);
-            if (!zipdata && current_uncomp_size > 0)
+            if (!is_reload)
             {
-                LOG_ERROR("Out of memory allocating %u bytes for ROM", current_uncomp_size);
-                procres_fatal(AAE_EXIT_FATAL, "AAE: out of memory loading ROMs for game \"%s\"", rom_game_name(archname));
-                ret = EXIT_FAILURE; goto end;
-            }
-            status = mz_zip_reader_extract_to_mem(src_zip, file_index, zipdata, current_uncomp_size, 0);
-            if (status != MZ_TRUE)
-            {
-                LOG_ERROR("File Failed to Extract");
-                procres_fatal(AAE_EXIT_MISSING_FILES,
-                    "AAE: unable to start game \"%s\": required ROM files unusable.", rom_game_name(archname));
-                procres_detail("%s: extraction failed (corrupt archive?)", p[i].filename && p[i].filename != (char*)-1 ? p[i].filename : (last_reload_filename ? last_reload_filename : "<reload>"));
-                ret = EXIT_FAILURE; goto end;
-            }
-
-            if (p[i].filename != (char*)-1 && p[i].filename != (char*)-2)
-            {
-                shatest = sha1.CalculateHash(zipdata, current_uncomp_size);
-                if (p[i].sha && strcmp(shatest, p[i].sha) != 0) {
+                const char* shatest = sha1.CalculateHash(zipdata.data(), (unsigned)zipdata.size());
+                if (p[i].sha && strcmp(shatest, p[i].sha) != 0)
                     LOG_ERROR("SHA-1 mismatch. Expected: %s, Got: %s", p[i].sha, shatest);
-                }
-
-                crc = static_cast<int>(file_stat.m_crc32);
-                if (p[i].crc && (unsigned int)crc != p[i].crc) {
-                    LOG_ERROR("CRC mismatch: Expected %x, Got %x", p[i].crc, crc);
-                }
+                if (p[i].crc && entry->crc != p[i].crc)
+                    LOG_ERROR("CRC mismatch: Expected %x, Got %x", p[i].crc, entry->crc);
             }
 
             region = cpunum;
+        }
 
-            if (!Machine->memory_region[region]) {
-                LOG_ERROR("ROM %s targets memory region %d, which was not allocated", p[i].filename ? p[i].filename : "<reload>", region);
-                procres_fatal(AAE_EXIT_FATAL, "AAE: driver error in ROM table for game \"%s\"", rom_game_name(archname));
-                procres_detail("%s targets memory region %d, which the driver never allocated",
-                    p[i].filename && p[i].filename != (char*)-1 ? p[i].filename : "<reload>", region);
-                ret = EXIT_FAILURE; goto end;
-            }
+        // The copy loops below read zipdata[0 .. need): make sure those bytes exist
+        // (a ROM_CONTINUE with no preceding ROM, or one whose chunks add up to more
+        // than the file holds, would otherwise read past the buffer).
+        size_t need = 0;
+        switch (p[i].loadtype)
+        {
+        case ROM_LOAD_NORMAL:
+        case ROM_LOAD_NIB_LOW_T:
+        case ROM_LOAD_NIB_HIGH_T:
+            need = (size_t)skip + (size_t)p[i].romSize;
+            break;
+        case ROM_LOAD_16:
+            need = (size_t)p[i].romSize;
+            break;
+        default:
+            break;
+        }
+        if (need > zipdata.size())
+        {
+            LOG_ERROR("ROM %s: table needs %llu bytes of data, the file holds %llu", shown,
+                (unsigned long long)need, (unsigned long long)zipdata.size());
+            return fail(FAIL_UNUSABLE, strf("%s: ROM data too short (%s): expected at least %llu bytes, found %llu",
+                shown, is_continue ? "ROM_CONTINUE" : "ROM_LOAD", (unsigned long long)need, (unsigned long long)zipdata.size()));
+        }
 
-        gohere:
-            if (p[i].filename == (char*)-2) 
-            {
-                skip = 0; 
-                for (int k = i - 1; k >= 0; --k) 
-                {
-                    skip += p[k].romSize; 
-                    if (p[k].filename != (char*)-2) break; } 
-            } // cumulative offset of preceding chunks; fixes multi-way ROM_CONTINUE (e.g. dkongjr 5c/5e), not just p[i-1]
-            else skip = 0;
+        // (also covers a ROM_CONTINUE: the old loader did not check there and would crash)
+        if (region < 0 || region >= MAX_MEMORY_REGIONS)
+        {
+            LOG_ERROR("ROM %s targets memory region %d, which is not a valid region", shown, region);
+            return fail(FAIL_DRIVER, strf("%s targets memory region %d, which is not a valid region (0..%d)",
+                shown, region, (int)MAX_MEMORY_REGIONS - 1));
+        }
+        unsigned char* mem = Machine->memory_region[region];
+        if (!mem)
+        {
+            LOG_ERROR("ROM %s targets memory region %d, which was not allocated", shown, region);
+            return fail(FAIL_DRIVER, strf("%s targets memory region %d, which the driver never allocated", shown, region));
+        }
 
+        // Destination check: the last byte written must lie inside the region.
+        // 64-bit arithmetic so nothing wraps (loadAddr is unsigned, so it cannot
+        // be negative; an absurdly large one simply fails the bound).
+        {
+            const uint64_t regionLen = (uint64_t)memory_region_length(region);
+            const uint64_t addr = (uint64_t)p[i].loadAddr;
+            const uint64_t cnt = (uint64_t)(p[i].romSize > 0 ? p[i].romSize : 0);
+            bool fits = true;
             switch (p[i].loadtype)
             {
             case ROM_LOAD_NORMAL:
-                for (j = 0; j < p[i].romSize; j++)
-                    Machine->memory_region[region][j + p[i].loadAddr] = zipdata[j + skip];
+            case ROM_LOAD_NIB_LOW_T:
+            case ROM_LOAD_NIB_HIGH_T:
+                fits = (addr + cnt <= regionLen);
                 break;
             case ROM_LOAD_16:
-                for (j = 0; j < p[i].romSize; j++)
-                    Machine->memory_region[region][(j * 2) + p[i].loadAddr] = zipdata[j];
-                break;
-            case ROM_LOAD_NIB_LOW_T:
-                for (j = 0; j < p[i].romSize; j++) {
-                    unsigned char* dst = &Machine->memory_region[region][j + p[i].loadAddr];
-                    *dst = (unsigned char)((*dst & 0xF0) | (zipdata[j + skip] & 0x0F));
-                }
-                break;
-            case ROM_LOAD_NIB_HIGH_T:
-                for (j = 0; j < p[i].romSize; j++) {
-                    unsigned char* dst = &Machine->memory_region[region][j + p[i].loadAddr];
-                    *dst = (unsigned char)((*dst & 0x0F) | ((zipdata[j + skip] & 0x0F) << 4));
-                }
+                fits = (cnt == 0) || (addr + 2 * (cnt - 1) < regionLen);
                 break;
             default:
-                LOG_ERROR("Invalid load type in ROM loader"); break;
+                break;   // invalid load type: nothing is written
             }
-
-            // Free only if next entry isn't reusing this data (ROM_CONTINUE)
-            if (p[i + 1].filename != (char*)-2)
+            if (!fits)
             {
-                free(zipdata);
-                zipdata = nullptr;
+                LOG_ERROR("ROM %s: load address 0x%x, size 0x%x does not fit region %d (length 0x%x)",
+                    shown, p[i].loadAddr, (unsigned)p[i].romSize, region, (unsigned)regionLen);
+                return fail(FAIL_DRIVER, strf("%s: load address 0x%x + size 0x%x does not fit memory region %d (length 0x%x)",
+                    shown, p[i].loadAddr, (unsigned)p[i].romSize, region, (unsigned)regionLen));
             }
+        }
+
+        switch (p[i].loadtype)
+        {
+        case ROM_LOAD_NORMAL:
+            for (int j = 0; j < p[i].romSize; j++) mem[j + p[i].loadAddr] = zipdata[j + skip];
+            break;
+        case ROM_LOAD_16:
+            for (int j = 0; j < p[i].romSize; j++) mem[(j * 2) + p[i].loadAddr] = zipdata[j];
+            break;
+        case ROM_LOAD_NIB_LOW_T:
+            for (int j = 0; j < p[i].romSize; j++)
+                mem[j + p[i].loadAddr] = (unsigned char)((mem[j + p[i].loadAddr] & 0xF0) | (zipdata[j + skip] & 0x0F));
+            break;
+        case ROM_LOAD_NIB_HIGH_T:
+            for (int j = 0; j < p[i].romSize; j++)
+                mem[j + p[i].loadAddr] = (unsigned char)((mem[j + p[i].loadAddr] & 0x0F) | ((zipdata[j + skip] & 0x0F) << 4));
+            break;
+        default:
+            LOG_ERROR("Invalid load type in ROM loader");
+            break;
         }
     }
 
-end:
-    if (zipdata) free(zipdata); // Safety cleanup if goto end happened
-    if (own_open) mz_zip_reader_end(&zip_archive);
-    if (parent_open) mz_zip_reader_end(&parent_zip_archive);
     LOG_INFO("Finished loading roms");
-
-    return ret;
+    return EXIT_SUCCESS;
 }
 
 
@@ -909,7 +970,8 @@ void load_samples_batch(const char* const* sample_list)
     if (!sample_list || !sample_list[0]) return;
 
     std::string archiveName = sample_list[0];
-    std::string fullZipPath = "samples/" + archiveName;
+    const std::string samplesDir = getpathM("samples", 0);
+    std::string fullZipPath = samplesDir + "/" + archiveName;
 
     std::string subFolderName = archiveName;
     size_t lastDot = subFolderName.find_last_of('.');
@@ -917,8 +979,8 @@ void load_samples_batch(const char* const* sample_list)
         subFolderName = subFolderName.substr(0, lastDot);
     }
 
-    LOG_INFO("Batch loading samples. Archive: '%s', Fallback Dir: 'samples/%s/'",
-        fullZipPath.c_str(), subFolderName.c_str());
+    LOG_INFO("Batch loading samples. Archive: '%s', Fallback Dir: '%s/%s/'",
+        fullZipPath.c_str(), samplesDir.c_str(), subFolderName.c_str());
 
     int i = 1;
     while (sample_list[i] != nullptr) {
@@ -926,7 +988,7 @@ void load_samples_batch(const char* const* sample_list)
         if (strcmp(filename, "NULL") == 0) break;
 
         std::string entryName = filename;
-        std::string fullDiskPath = "samples/" + subFolderName + "/" + entryName;
+        std::string fullDiskPath = samplesDir + "/" + subFolderName + "/" + entryName;
 
         SampleFail why = SAMPLE_FAIL_NONE;
         const int sample_id = load_sample_core(fullZipPath, entryName, fullDiskPath, &why);
@@ -982,8 +1044,9 @@ void load_ambient_samples()
         nullptr
     };
 
-    const std::string zipPath = "samples/aae.zip";
-    const std::string diskBase = "samples/aae/";
+    const std::string samplesDir = getpathM("samples", 0);
+    const std::string zipPath = samplesDir + "/aae.zip";
+    const std::string diskBase = samplesDir + "/aae/";
 
     LOG_INFO("Loading ambient samples from '%s' (fallback: '%s')", zipPath.c_str(), diskBase.c_str());
 
@@ -1002,6 +1065,16 @@ void load_ambient_samples()
         if (why == SAMPLE_FAIL_EMPTY || why == SAMPLE_FAIL_BAD_DATA)
             procres_optional_sample(PROCRES_SAMPLE_UNREADABLE, ("AAE ambient " + entryName).c_str(),
                 why == SAMPLE_FAIL_EMPTY ? "empty file" : "invalid WAV data");
+
+        // A corrupt file still registers the mixer's error sound under this name;
+        // looped as ambience that would be audible. Drop it so the ambient sound
+        // is simply absent (sample_remove nulls the slot: no other id shifts, and
+        // the name lookup no longer finds it).
+        if (why == SAMPLE_FAIL_BAD_DATA && id >= 0) {
+            LOG_INFO("Ambient sample '%s' is not valid WAV data; removing its placeholder sample ID %d", entryName.c_str(), id);
+            sample_remove(id);
+            id = -1;
+        }
 
         if (id >= 0) {
             LOG_INFO("Ambient sample '%s' loaded as sample ID %d", entryName.c_str(), id);

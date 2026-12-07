@@ -4,7 +4,7 @@
 //
 // Public render headers use these instead of raw GL types so that
 // non-render code (drivers, emulator core, menu, GUI) never sees
-// glew.h. On the GL backend a handle holds a GL object name (GLuint);
+// aae_gl.h. On the GL backend a handle holds a GL object name (GLuint);
 // a Vulkan backend maps handles to its own object tables.
 //
 // uint32_t is bit-identical to GLuint on MSVC, so GL-backend .cpp

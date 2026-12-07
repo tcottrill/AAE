@@ -21,7 +21,7 @@
 //
 // Notes:
 // - Uses CreateConfiguredWindow() and WindowSetup for centralized window creation
-// - Requires utf8conv.h, sys_log.h, gl_basics.h, rawinput_win32.h
+// - Requires utf8conv.h, sys_log.h, gl_basics.h, rawinput.h
 // - Supports ALT+ENTER toggle to fullscreen
 // - Supports resize and aspect enforcement via WM_SIZING/WM_SIZE
 // - Saves valid client and window rects for FBO scaling and restoration
@@ -45,7 +45,9 @@
 #include "path_helper.h"
 #include "sys_log.h"
 #include "utf8conv.h"
-#include "rawinput_win32.h"
+// AAE uses the AAEKEY_* names; the classic KEY_* macros would collide here.
+#define RAWINPUT_NO_LEGACY_KEY_NAMES
+#include "rawinput.h"
 #include "sys_gl.h"
 #include "win32/win32_private.h"
 #include "win32/win32_window.h"
@@ -651,7 +653,7 @@ void ParseCommandLineArgs(WindowSetup& config, Win32WindowState& win32Config)
 		else if (arg == L"-clip")          config.cursorClipEnabled = true;
 		else if (arg == L"-aspect" && i + 1 < argc) {
 			std::wstring wide = argv[++i];
-			std::string val = win32::Utf16ToUtf8(wide);
+			std::string val = utf8conv::WideToUtf8(wide);
 			int ax = 0, ay = 0;
 			if (sscanf_s(val.c_str(), "%d:%d", &ax, &ay) == 2 && ax > 0 && ay > 0)
 			{
@@ -674,7 +676,7 @@ void ParseCommandLineArgs(WindowSetup& config, Win32WindowState& win32Config)
 			LOG_INFO("Command-line override: starting_monitor = %d (starting_monitor_id cleared)", config.startingMonitor);
 		}
 		else if (arg == L"-monitorid" && i + 1 < argc) {
-			std::string id = win32::Utf16ToUtf8(std::wstring(argv[++i]));
+			std::string id = utf8conv::WideToUtf8(std::wstring(argv[++i]));
 			strncpy_s(config.startingMonitorId, sizeof(config.startingMonitorId), id.c_str(), _TRUNCATE);
 			LOG_INFO("Command-line override: starting_monitor_id = %s", config.startingMonitorId);
 		}
@@ -1418,7 +1420,7 @@ void BuildUTF8Args(int& argc_out, char**& argv_out)
 	argPointers.reserve(__argc + 1);
 
 	for (int i = 0; i < __argc; ++i) {
-		utf8Args.push_back(win32::Utf16ToUtf8(__wargv[i]));
+		utf8Args.push_back(utf8conv::WideToUtf8(__wargv[i]));
 	}
 
 	for (auto& s : utf8Args) {
@@ -1528,6 +1530,9 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance,
 		LOG_ERROR("SetCurrentDirectory failed (%lu)", GetLastError());
 	}
 
+	// The shared ini library has no logging of its own; send its errors to the log.
+	ini_set_log_callback([](const char* message) { LOG_ERROR("%s", message); });
+
 #ifndef WIN7BUILD
 	// DPI awareness must be on BEFORE the first monitor query (monsel::), or the
 	// monitor rects are DPI-virtualised and -monitor N lands on the wrong display.
@@ -1617,7 +1622,11 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance,
 	SaveAndDisableAccessibilityPopups();
 	did_access = true;
 
-	// Register Raw Input devices (keyboard + mouse)
+	// Register Raw Input devices (keyboard + mouse). The shared rawinput
+	// library has no logging or paths of its own: send its status lines to the
+	// log and tell it where usb.ids is (optional file next to aae.ini).
+	RawInput_SetLogCallback([](const char* message) { LOG_INFO("%s", message); });
+	RawInput_SetUsbIdsPath(utf8conv::WideToUtf8(getpathU(nullptr, "usb.ids")).c_str());
 	if (FAILED(RawInput_Initialize(g_hWnd))) {
 		LOG_ERROR("Failed to initialize Raw Input");
 		procres_fatal(AAE_EXIT_DEVICE, "AAE: input initialization failed (Raw Input could not be registered)");

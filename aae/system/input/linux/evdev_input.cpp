@@ -288,10 +288,8 @@ void HandleMouseEvent(int devIndex, const input_event& ev)
 	const bool down = (ev.value != 0);
 	if (ev.value == 2) return;            // buttons do not meaningfully repeat
 
-	// Written out rather than using bset/bclr: those macros are declared in
-	// rawinput_win32.h, which is Win32-PRIVATE and includes <windows.h>.
-	// Redefining them here would put two definitions of the same names in the
-	// tree for the sake of two lines.
+	// Written out: the old bset/bclr helper macros no longer exist (they were
+	// Win32-only and were dropped with the shared rawinput library).
 	if (down) mouse_b |= bit; else mouse_b &= ~bit;
 	switch (bit) {
 	case 0x01: s_mouse.left   = down; break;

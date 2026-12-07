@@ -7,7 +7,7 @@
 //
 // sys_input.h is the neutral CONTRACT and deliberately declares no init or
 // shutdown: those are backend-shaped (Win32's take an HWND and live in
-// rawinput_win32.h). These three are the Linux equivalents, called from
+// rawinput.h). These three are the Linux equivalents, called from
 // linux_main.cpp exactly where winmain.cpp calls RawInput_Initialize /
 // RawInput_Shutdown.
 //

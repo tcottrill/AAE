@@ -478,11 +478,11 @@ void CrtPostVK::DrawQuad_(VkContext& ctx, VkCommandBuffer cmd, uint32_t frameInd
 //   a single texel per period - unrepresentable. That factor is gone.
 //
 // V DIRECTION: GL's loader (load_texture) always calls
-//   stbi_set_flip_vertically_on_load(1), so v = 0 is the image's BOTTOM row,
+//   image_set_flip_vertically_on_load(1), so v = 0 is the image's BOTTOM row,
 //   and render_scanlines' y-UP ortho puts v = 0 at the game image's bottom.
 //   The VK RT stores the game TOP in row 0, so v = 0 belongs at the rect's
 //   BOTTOM corner here - hence the inverted V in uvrect below (the caller
-//   loads the texture stbi-flipped to match).
+//   loads the texture flipped on load to match).
 // -----------------------------------------------------------------------------
 void CrtPostVK::RecordScanlines(VkContext& ctx, VkCommandBuffer cmd, uint32_t frameIndex,
                                 VkImageView texView,

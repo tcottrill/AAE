@@ -29,6 +29,15 @@ public:
 		clear_state();
 	}
 
+	// Pre-sizes process_i16's scratch for blocks of up to maxFrames, so a
+	// real-time caller does not allocate on its first buffers. Call after
+	// configure(), before the audio thread runs.
+	void reserve(unsigned maxFrames)
+	{
+		const size_t n = (size_t)maxFrames * channels_;
+		if (scratch_.size() < n) scratch_.resize(n);
+	}
+
 	// Interleaved float, +-1.0 scale.
 	void process(float* interleaved, unsigned frames, int preset)
 	{

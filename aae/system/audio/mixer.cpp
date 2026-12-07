@@ -2921,7 +2921,9 @@ int processWaveDataBuffer(const unsigned char* buffer, size_t bufferSize, SAMPLE
 	bool haveFmt = false;
 	bool haveData = false;
 
-	while (pos + 8 <= bufferSize) {
+	// pos <= bufferSize is checked first (the RIFF pad byte can leave pos one past
+	// the end), then the 8-byte chunk header must fit in what is left.
+	while (pos <= bufferSize && bufferSize - pos >= 8) {
 		char chunkID[5] = {};
 		std::memcpy(chunkID, buffer + pos, 4);
 		pos += 4;
@@ -2931,7 +2933,8 @@ int processWaveDataBuffer(const unsigned char* buffer, size_t bufferSize, SAMPLE
 		pos += 4;
 
 		// Bounds check for the declared chunk size
-		if (pos + chunkSize > bufferSize) {
+		// (written as a subtraction so a huge chunkSize cannot wrap; pos <= bufferSize here)
+		if (chunkSize > bufferSize - pos) {
 			LOG_ERROR("WAV chunk overruns buffer (chunk '%c%c%c%c', size=%u)",
 				chunkID[0], chunkID[1], chunkID[2], chunkID[3], chunkSize);
 			return -1;
@@ -2967,6 +2970,15 @@ int processWaveDataBuffer(const unsigned char* buffer, size_t bufferSize, SAMPLE
 					audioFile->fx.channels);
 				return -1;
 			}
+			// Later code divides by / allocates from these.
+			if (audioFile->fx.rate == 0) {
+				LOG_ERROR("WAV: invalid sample rate 0");
+				return -1;
+			}
+			if (audioFile->fx.block_align == 0) {
+				LOG_ERROR("WAV: invalid block align 0");
+				return -1;
+			}
 			haveFmt = true;
 
 			pos += chunkSize;
@@ -2989,9 +3001,12 @@ int processWaveDataBuffer(const unsigned char* buffer, size_t bufferSize, SAMPLE
 			else if (audioFile->fx.bits == 16) {
 				size_t sampleCount = chunkSize / sizeof(int16_t);
 				audioFile->data16 = std::make_unique<int16_t[]>(sampleCount);
-				std::memcpy(audioFile->data16.get(), buffer + pos, chunkSize);
+				std::memcpy(audioFile->data16.get(), buffer + pos, sampleCount * sizeof(int16_t));
 				audioFile->buffer = audioFile->data16.get();
 				audioFile->sampleCount = static_cast<uint32_t>(sampleCount);
+				// Even byte count: later users (voice submit, stream enqueue, WAV
+				// writer) read dataSize bytes from data16, which holds exactly this many.
+				audioFile->dataSize = static_cast<uint32_t>(sampleCount * sizeof(int16_t));
 				haveData = true;
 			}
 			else {

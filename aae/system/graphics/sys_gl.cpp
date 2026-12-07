@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 // Description
-// OpenGL Context Creation and Feature Reporting using GLEW/WGL on Windows
+// OpenGL Context Creation and Feature Reporting using the generated aae_gl loader/WGL on Windows
 // Default build requests OpenGL 4.2; WIN7BUILD requests OpenGL 3.3.
 // Falls back to 3.3 then 2.1 if the primary request fails.
 // Logs capabilities, enables vsync control.
@@ -15,8 +15,8 @@
 #include <sstream>
 
 #ifdef _WIN32
-#include "glew.h"
-#include "wglew.h"
+#include "aae_gl.h"
+#include "aae_wgl.h"
 #include "win32/win32_private.h"
 #else
 #ifdef AAE_HAVE_WAYLAND
@@ -29,11 +29,11 @@
 #define EGL_NO_X11 1
 #include <EGL/egl.h>
 #endif
-// Linux: GLEW and GLX. glxew.h pulls <GL/glx.h> itself and must come after
-// glew.h. Xlib is reached only through GLX here - this file never touches a
-// window directly; LinuxWindow hands it the display/window via
-// sys_gl_set_x11_target() below.
-#include <GL/glew.h>
+// Linux: aae_gl.h and GLX. <GL/glx.h> must come after aae_gl.h (which marks
+// the system GL headers as already included). Xlib is reached only through
+// GLX here - this file never touches a window directly; LinuxWindow hands it
+// the display/window via sys_gl_set_x11_target() below.
+#include "aae_gl.h"
 #include <GL/glx.h>
 #endif
 #include "sys_log.h"
@@ -233,7 +233,7 @@ static void ReportOpenGLCapabilities()
 	glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxDrawBuffers);
 	LOG_INFO("GL_MAX_DRAW_BUFFERS = %d", maxDrawBuffers);
 
-	if (GLEW_EXT_framebuffer_multisample) {
+	if (aaegl_has_extension("GL_EXT_framebuffer_multisample")) {
 		GLint maxSamples = 0;
 		glGetIntegerv(GL_MAX_SAMPLES_EXT, &maxSamples);
 		LOG_INFO("GL_EXT_framebuffer_multisample supported: max samples = %d", maxSamples);
@@ -242,25 +242,25 @@ static void ReportOpenGLCapabilities()
 		LOG_ERROR("GL_EXT_framebuffer_multisample NOT supported");
 	}
 
-	if (GLEW_ARB_texture_non_power_of_two)		LOG_INFO("GL_ARB_texture_non_power_of_two supported: NPOT textures available.");
+	if (aaegl_has_extension("GL_ARB_texture_non_power_of_two"))		LOG_INFO("GL_ARB_texture_non_power_of_two supported: NPOT textures available.");
 	else
 		LOG_ERROR("GL_ARB_texture_non_power_of_two NOT supported");
 
-	if (GLEW_EXT_framebuffer_object)		LOG_INFO("GL_EXT_framebuffer_object supported: FBO rendering available.");
+	if (aaegl_has_extension("GL_EXT_framebuffer_object"))		LOG_INFO("GL_EXT_framebuffer_object supported: FBO rendering available.");
 	else
 		LOG_ERROR("GL_EXT_framebuffer_object NOT supported");
 
-	if (GLEW_ARB_texture_float)		LOG_INFO("GL_ARB_texture_float supported: High precision textures available.");
+	if (aaegl_has_extension("GL_ARB_texture_float"))		LOG_INFO("GL_ARB_texture_float supported: High precision textures available.");
 	else
 		LOG_ERROR("GL_ARB_texture_float NOT supported");
 
-	if (GLEW_ARB_shader_objects && GLEW_ARB_shading_language_100)
+	if (aaegl_has_extension("GL_ARB_shader_objects") && aaegl_has_extension("GL_ARB_shading_language_100"))
 		LOG_INFO("GLSL (ARB_shader_objects) supported");
 	else
 		LOG_ERROR("GLSL support NOT available");
 
 #ifdef _WIN32
-	if (wglewIsSupported("WGL_EXT_swap_control")) {
+	if (aaewgl_has_extension("WGL_EXT_swap_control")) {
 		LOG_INFO("WGL_EXT_swap_control supported: vsync control available");
 		if (wglGetSwapIntervalEXT)
 			LOG_INFO("Current vsync swap interval = %d", wglGetSwapIntervalEXT());
@@ -271,11 +271,9 @@ static void ReportOpenGLCapabilities()
 		LOG_ERROR("WGL_EXT_swap_control NOT supported");
 	}
 #else
-	// GLX equivalent, queried directly rather than through GLEW so this does
-	// not depend on glxewInit() having run. Guarded on gDpy because there is no
-	// X display at all on the native Wayland path - and on that path
-	// glxewInit() CANNOT have run successfully, which is why this never went
-	// through GLEW in the first place.
+	// GLX equivalent, queried directly through glXQueryExtensionsString.
+	// Guarded on gDpy because there is no X display at all on the native
+	// Wayland path.
 	{
 #ifdef AAE_HAVE_WAYLAND
 		if (gEglBinding) {
@@ -315,7 +313,7 @@ static void ReportOpenGLCapabilities()
 //   true if context initialization succeeded, false if any stage failed.
 //
 // Behavior:
-//   - Uses a temporary OpenGL context to initialize GLEW and check WGL extensions
+//   - Uses a temporary OpenGL context to load the GL/WGL entry points and check WGL extensions
 //   - Attempts to set a multisample pixel format if requested and supported
 //   - Creates either a core or compatibility context at the build's target
 //     version (4.2 default / 3.3 under WIN7BUILD), falling back to 3.3 then 2.1
@@ -327,6 +325,13 @@ static void ReportOpenGLCapabilities()
 //   InitOpenGLContext(false, msaa, core);
 // -----------------------------------------------------------------------------
 #ifdef _WIN32
+
+// getproc for the generated loader: wglGetProcAddress. The loader itself
+// filters the 0/1/2/3/-1 failure values some drivers return.
+static void* win_getproc(const char* name)
+{
+	return (void*)wglGetProcAddress(name);
+}
 
 // Logs and shows the reason context creation failed. The window is still
 // hidden at this point, so the box is unowned. Every renderer path needs
@@ -374,16 +379,16 @@ bool InitOpenGLContext(bool forceLegacyGL2, bool enableMultisample, bool useCore
 		return FailOpenGLInit("Failed to create/make current the temporary OpenGL context");
 	}
 
-	// Step 3: Init GLEW
-	glewExperimental = GL_TRUE;
-	if (glewInit() != GLEW_OK) {
-		return FailOpenGLInit("GLEW init failed");
+	// Step 3: Load the WGL and GL entry points on the temporary context.
+	// (The loader drains the GL error queue itself, so no glGetError() here.)
+	if (!aaewgl_load(hDC) || !aaegl_load(win_getproc)) {
+		return FailOpenGLInit("OpenGL loader failed");
 	}
 
 	// Step 4: If requested, try MSAA with modern pixel format
 	if (enableMultisample &&
-		wglewIsSupported("WGL_ARB_multisample") &&
-		wglewIsSupported("WGL_ARB_pixel_format"))
+		aaewgl_has_extension("WGL_ARB_multisample") &&
+		aaewgl_has_extension("WGL_ARB_pixel_format"))
 	{
 		const int msaaAttribs[] = {
 			WGL_DRAW_TO_WINDOW_ARB, GL_TRUE,
@@ -419,7 +424,7 @@ bool InitOpenGLContext(bool forceLegacyGL2, bool enableMultisample, bool useCore
 	}
 
 	// Step 5: Create final OpenGL context
-	if (forceLegacyGL2 || !wglewIsSupported("WGL_ARB_create_context")) {
+	if (forceLegacyGL2 || !aaewgl_has_extension("WGL_ARB_create_context")) {
 		LOG_INFO("Using legacy OpenGL 2.1 context");
 		hRC = tempContext;
 	}
@@ -472,6 +477,17 @@ bool InitOpenGLContext(bool forceLegacyGL2, bool enableMultisample, bool useCore
 			}
 		}
 	}
+
+	// Reload the entry points now that the FINAL context is current (also when
+	// hRC is the temporary context, which makes this a cheap repeat). Pointers
+	// from the temporary context only worked because the same ICD served both.
+	if (!aaegl_load(win_getproc)) {
+		wglMakeCurrent(nullptr, nullptr);
+		wglDeleteContext(hRC);
+		hRC = nullptr;
+		return FailOpenGLInit("OpenGL loader failed");
+	}
+	LOG_INFO("OpenGL loader: wglGetProcAddress, context %d.%d", aaegl_major, aaegl_minor);
 
 	// Gate on the version actually delivered. The legacy/2.1 fallbacks above
 	// can hand back whatever the driver has - Microsoft's GDI Generic 1.1
@@ -551,6 +567,19 @@ void glchain_swap_buffers()
 
 #else  // ---------------------------------------------------------------- GLX
 
+// getproc functions for the generated loader (aae_gl.c holds no resolver of
+// its own; the caller says which one fits the context it just made current).
+static void* glx_getproc(const char* name)
+{
+	return (void*)glXGetProcAddressARB((const GLubyte*)name);
+}
+#ifdef AAE_HAVE_WAYLAND
+static void* egl_getproc(const char* name)
+{
+	return (void*)eglGetProcAddress(name);
+}
+#endif
+
 // -----------------------------------------------------------------------------
 // InitOpenGLContext (GLX)
 //
@@ -604,30 +633,18 @@ static bool InitOpenGLContextEgl(bool forceLegacyGL2, bool enableMultisample, bo
 		return false;
 	}
 
-	// glewContextInit() is what we want - the entry-point half of glewInit,
-	// resolved through glXGetProcAddressARB, which libglvnd dispatches to the
-	// CURRENT context whichever API made it, so it works on an EGL context. But
-	// libGLEW does not export it (nm -D lists glewInit and glxewInit only); it is
-	// file-local. glewInit() is glewContextInit() followed by glxewInit(), and
-	// glxewInit() is the half that cannot succeed here: it needs a current GLX
-	// display and there is no X display on this path, so a GLX-built GLEW
-	// returns GLEW_ERROR_NO_GLX_DISPLAY - AFTER every GL entry point has already
-	// been resolved. That one code is therefore the expected, harmless result;
-	// anything else is a real failure. (Nothing here reads the GLXEW_* flags.)
-	glewExperimental = GL_TRUE;   // required for core profiles
-	GLenum glewErr = glewInit();
-	if (glewErr != GLEW_OK && glewErr != GLEW_ERROR_NO_GLX_DISPLAY) {
-		LOG_ERROR("GLEW init failed: %s", glewGetErrorString(glewErr));
+	// Load the GL entry points through eglGetProcAddress (the right resolver
+	// for an EGL context). The loader drains the GL error queue itself.
+	if (!aaegl_load(egl_getproc)) {
+		LOG_ERROR("EGL: OpenGL loader failed (no current context)");
 		gEglBinding.reset();
 		return false;
 	}
-	if (glewErr == GLEW_ERROR_NO_GLX_DISPLAY)
-		LOG_INFO("GLEW: GL entry points loaded; the GLX half reports no X display, as expected on EGL");
+	LOG_INFO("OpenGL loader: eglGetProcAddress, context %d.%d", aaegl_major, aaegl_minor);
 
-	// Do not trust the code alone: a GLEW that stopped before resolving anything
-	// would also return non-zero, and the symptom would be a crash on the first
-	// GL call far from here. Check three entry points the renderer cannot run
-	// without.
+	// Cheap extra check of three entry points the renderer cannot run without.
+	// On Linux the version gate below is the real check: glvnd hands back stubs
+	// for names it does not know, so a non-null pointer proves little.
 	if (!glCreateShader || !glGenVertexArrays || !glGenFramebuffers) {
 		LOG_ERROR("EGL: required GL entry points did not load (glCreateShader=%p "
 		          "glGenVertexArrays=%p glGenFramebuffers=%p)",
@@ -635,12 +652,10 @@ static bool InitOpenGLContextEgl(bool forceLegacyGL2, bool enableMultisample, bo
 		gEglBinding.reset();
 		return false;
 	}
-	// A core profile makes glewInit leave a spurious GL_INVALID_ENUM behind.
-	glGetError();
 
 	// Every renderer path needs #version 330 core shaders, so anything below 3.3
 	// cannot run at all (the Windows path gates on the same number).
-	if (!forceLegacyGL2 && !GLEW_VERSION_3_3) {
+	if (!forceLegacyGL2 && !AAEGL_AT_LEAST(3, 3)) {
 		LOG_ERROR("EGL: the driver provided OpenGL %s; AAE needs 3.3 or newer",
 		          glGetString(GL_VERSION) ? (const char*)glGetString(GL_VERSION) : "(unknown)");
 		gEglBinding.reset();
@@ -722,14 +737,11 @@ bool InitOpenGLContext(bool forceLegacyGL2, bool enableMultisample, bool useCore
 		return false;
 	}
 
-	glewExperimental = GL_TRUE;   // required for core profiles
-	GLenum err = glewInit();
-	if (err != GLEW_OK) {
-		LOG_ERROR("GLEW init failed: %s", glewGetErrorString(err));
+	if (!aaegl_load(glx_getproc)) {
+		LOG_ERROR("GLX: OpenGL loader failed (no current context)");
 		return false;
 	}
-	// A core profile makes glewInit leave a spurious GL_INVALID_ENUM behind.
-	glGetError();
+	LOG_INFO("OpenGL loader: glXGetProcAddressARB, context %d.%d", aaegl_major, aaegl_minor);
 
 	if (enableMultisample)
 		glEnable(GL_MULTISAMPLE);

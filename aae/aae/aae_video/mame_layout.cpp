@@ -10,9 +10,9 @@
 //
 // Dependencies:
 //   - tinyxml2 (XML parsing)
-//   - stb_image (artwork PNG loading)
+//   - png_loader (artwork PNG loading)
 //   - shader_util.h (CompileShader / LinkShaderProgram)
-//   - framework.h (GLEW, GL types)
+//   - framework.h (GL loader, GL types)
 //   - sys_log.h (logging)
 // ====================================================================
 
@@ -26,7 +26,8 @@
 #include "aae_mame_driver.h"  // VIDEO_TYPE_RASTER_BW, VIDEO_TYPE_RASTER_COLOR
 #include "path_helper.h"       // getpathM()
 #include "menu.h"
-#include "stb_image.h"
+#include "png_loader.h"
+#include "image_flip.h"
 
 #include <algorithm>
 #include <cstring>
@@ -529,8 +530,8 @@ bool Layout_LoadTextures(LayoutData& data, const std::string& zipFile,
 				unsigned char* zipData = load_zip_file(zipFile.c_str(), elem.imageFile.c_str());
 				if (zipData) {
 					size_t zipSize = get_last_zip_file_size();
-					stbi_set_flip_vertically_on_load(0);
-					imgData = stbi_load_from_memory(zipData, (int)zipSize, &w, &h, &channels, 4);
+					image_set_flip_vertically_on_load(0);
+					imgData = png_loader::load_from_memory(zipData, (int)zipSize, &w, &h, &channels, 4);
 					free(zipData);
 				}
 			}
@@ -538,8 +539,8 @@ bool Layout_LoadTextures(LayoutData& data, const std::string& zipFile,
 			// Fallback: try loose file in artwork directory
 			if (!imgData) {
 				std::string fullPath = artworkDir + "/" + elem.imageFile;   // '/' works on both platforms
-				stbi_set_flip_vertically_on_load(0);
-				imgData = stbi_load(fullPath.c_str(), &w, &h, &channels, 4);
+				image_set_flip_vertically_on_load(0);
+				imgData = png_loader::load(fullPath.c_str(), &w, &h, &channels, 4);
 			}
 
 			if (!imgData) {
@@ -556,7 +557,7 @@ bool Layout_LoadTextures(LayoutData& data, const std::string& zipFile,
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-			stbi_image_free(imgData);
+			png_loader::image_free(imgData);
 
 			elem.textureID = tex;
 			elem.texWidth = w;

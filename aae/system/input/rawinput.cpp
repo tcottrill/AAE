@@ -1,1244 +1,1305 @@
-//==========================================================================
-// AAE - Another Arcade Emulator
-// Copyright (C) 2025-2026 Tim Cottrill - GNU GPL v3 or later.
-//==========================================================================
-//Note: Updated bad mouse handling code. 8/5/25
-// Updated 2/28/26 to support Lost Focus and Pausing Input.
+/* =============================================================================
+ * File: rawinput.cpp
+ * Component: Windows Raw Input backend (keyboard and mouse)
+ *
+ * Overview
+ * --------
+ * RawInput_ProcessInput (called from WM_INPUT) and RawInput_Inject hand one
+ * RAWINPUT record to the library. Each record is processed under one state
+ * mutex: it updates the merged state (key[], mouse_b, motion) and the state of
+ * the device it came from, and collects the callbacks to call. The callbacks
+ * run after the mutex is released.
+ *
+ * Threading Model
+ * ---------------
+ * - Threaded mode (default): ProcessInput copies the record into a vector
+ *   under the queue mutex and wakes the worker. The worker swaps that vector
+ *   with its own, releases the queue mutex, processes each record, and clears
+ *   its vector, keeping the capacity, so there is no allocation in steady
+ *   state. Synchronous mode has no worker: records are processed inline.
+ * - state mutex: guards the key tables, mouse_b, the device registration and
+ *   the pause flag. Readers of the state take no lock (see below).
+ * - queue mutex: guards the queue, the worker's "running" and "busy" flags.
+ *   It is never held while a record is processed. Lock order when both are
+ *   needed: state mutex, then queue mutex.
+ * - lifecycle mutex: serializes Initialize and Shutdown.
+ * - usb mutex: guards the usb.ids path and table. Taken only while a new
+ *   device is being named, never together with another mutex.
+ *
+ * Readers take no lock. Motion values are atomics (fetch_add by the writer,
+ * exchange(0) by a reader, so no movement is lost). key[], the hold counters
+ * and the per-device key bytes are plain bytes written by one thread under
+ * the state mutex and read by others without one; that is the long-standing
+ * policy of this library and is safe for single naturally aligned bytes and
+ * ints on the supported targets. Device tables only ever grow, a slot is
+ * complete before its count is published (release store, acquire load), and
+ * Initialize is the only thing that clears them.
+ *
+ * See README.md for the behavior contract and rawinput.h for the API.
+ *
+ * ---------------------------------------------------------------------------
+ * License (GPLv3):
+ *   This file is part of the shared rawinput library.
+ *
+ *   rawinput is free software: you can redistribute it and/or modify
+ *   it under the terms of the GNU General Public License as published by
+ *   the Free Software Foundation, either version 3 of the License, or
+ *   (at your option) any later version.
+ *
+ *   rawinput is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *   GNU General Public License for more details.
+ *
+ *   You should have received a copy of the GNU General Public License
+ *   along with rawinput.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ *   Copyright (C) 2025-2026  Tim Cottrill
+ *   SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Authors:
+ *   - Jay Tennant (original implementation)
+ *   - TC (Allegro compatibility, full keyboard support, modernization,
+ *     GLFW-style callbacks, multi-device support)
+ *
+ * The master copy lives in C:\Source2026\shared\rawinput. Programs vendor a
+ * copy and keep it in sync with that master.
+ * ============================================================================= */
 
-#include "rawinput_win32.h"
-#include "sys_log.h"
-#include <queue>
-#include <thread>
-#include <mutex>
-#include <condition_variable>
+// This file uses the VK_* and AAEKEY_* names only; the classic KEY_* macros
+// are not needed here.
+#define RAWINPUT_NO_LEGACY_KEY_NAMES
+#include "rawinput.h"
+
 #include <atomic>
-#include <cstdio>   // snprintf
-#include <cstring>  // strstr
-#include <new>      // std::nothrow
+#include <climits>
+#include <condition_variable>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <mutex>
 #include <string>
-#include <windows.h>
+#include <thread>
+#include <vector>
+
 #include <hidsdi.h>
 #include <cfgmgr32.h>
 #include <initguid.h>
 #include <devpkey.h>
+
 #include "device_names.h"
-#include "path_helper.h"
+
 #pragma comment(lib, "hid.lib")
 #pragma comment(lib, "cfgmgr32.lib")
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "advapi32.lib")
 
-/* Forces RAWINPUTDEVICE and related Win32 APIs to be visible.
- * Only compatible with WIndows XP and above. */
-#undef _WIN32_WINNT
-#define _WIN32_WINNT 0x0501
-
- // GLFW-style modifier flags -- use the RI_MOD_* values from the header
- // to keep internal and public modifier naming consistent.
- // (RI_MOD_SHIFT=0x01, RI_MOD_CONTROL=0x02, RI_MOD_ALT=0x04, RI_MOD_SUPER=0x08)
-
-HWND windowHandle;
+// The two globals of the public contract (declared in sys_input.h).
 unsigned char key[256];
-unsigned int lastkey[256];
 int mouse_b;
 
-// This defaults to 1x for AAE - To be removed..
-static float g_mouseScale = 1.0f;
+namespace {
 
-// --------------------
-// Thread management
-// --------------------
-static std::thread inputThread;
-static std::mutex inputQueueMutex;
-static std::condition_variable inputCV;
-static std::atomic<bool> inputThreadExit{ false };
-static std::atomic<bool> inputThreadRun{ false };
-static std::queue<RAWINPUT> inputQueue;
+constexpr const char* kUnknownDevice = "UNKNOWN DEVICE";
+constexpr size_t kMaxNameLength = 63;                          // names are shown in small UI fields
+constexpr std::streamoff kMaxUsbIdsBytes = 4 * 1024 * 1024;
 
-// --------------------
-// Forward declarations
-// --------------------
-static void RawInput_ProcessInternal(const RAWINPUT& input);
-static void input_thread_func();
+// One registered device. The slot is written completely under the state
+// mutex before its table count is published, and is read-only afterwards, so
+// the name and path pointers handed out stay valid until Initialize.
+struct DeviceBase {
+    HANDLE handle = nullptr;
+    std::string name;                // display name
+    std::string path;                // sanitized device path: the stable identity
+    std::atomic<int> seen{ 0 };      // 1 once the device has sent input
+};
 
-// -----------------------------------------------------------------------------
-// set_mouse_mickey_scale
-// Description:
-//   Sets the scaling multiplier applied to relative mouse motion (mickeys).
-// -----------------------------------------------------------------------------
-void set_mouse_mickey_scale(float scale) {
-	g_mouseScale = scale;
+struct MouseDev : DeviceBase {
+    std::atomic<int> buttons{ 0 };   // bit0 left, bit1 right, bit2 middle
+    // Motion since the last read. Added to by the processing thread,
+    // exchanged to zero by readers, so nothing is lost between them.
+    std::atomic<long> dx{ 0 };
+    std::atomic<long> dy{ 0 };
+    std::atomic<long> dwheel{ 0 };
+
+    void reset() {
+        handle = nullptr;
+        name.clear();
+        path.clear();
+        seen = 0;
+        buttons = 0;
+        dx = 0;
+        dy = 0;
+        dwheel = 0;
+    }
+};
+
+struct KbdDev : DeviceBase {
+    unsigned char keys[256] = {};    // VK-indexed, same fix-ups as the merged key[]
+
+    void reset() {
+        handle = nullptr;
+        name.clear();
+        path.clear();
+        seen = 0;
+        std::memset(keys, 0, sizeof(keys));
+    }
+};
+
+template <class Dev, int Capacity>
+struct DeviceTable {
+    Dev devs[Capacity];
+    // Number of complete slots. Changed only with the state mutex held; the
+    // release store publishes the slot, readers use an acquire load.
+    std::atomic<int> count{ 0 };
+
+    int size() const { return count.load(std::memory_order_acquire); }
+
+    int find(HANDLE handle) const {
+        const int n = size();
+        for (int i = 0; i < n; i++)
+            if (devs[i].handle == handle) return i;
+        return -1;
+    }
+
+    void reset() {
+        count.store(0, std::memory_order_release);
+        for (Dev& d : devs) d.reset();
+    }
+};
+
+// All library state. It is allocated once by state() and never freed: a
+// function-local static object would be destroyed at exit in an unspecified
+// order relative to other statics (a late call from another static's
+// destructor would touch a dead mutex), and destroying a joinable std::thread
+// calls std::terminate.
+struct State {
+    // Serializes Initialize and Shutdown. Guards 'initialized'.
+    std::mutex lifecycleMutex;
+    bool initialized = false;
+
+    // Set when a session is running; gates ProcessInput and Inject.
+    std::atomic<bool> active{ false };
+    // The mode requested by SetSynchronous, and the mode of the running
+    // session (latched by Initialize, so a change cannot affect a session).
+    std::atomic<bool> synchronousRequested{ false };
+    std::atomic<bool> threaded{ false };
+    std::atomic<HWND> hwnd{ nullptr };
+
+    // Guards everything in this block. 'running' is true while the worker
+    // accepts and processes records; it, and 'busy', change only with
+    // queueMutex held. If they changed outside the lock, the worker could
+    // check its wait predicate, miss both the change and the notification,
+    // and sleep forever while Shutdown joins it. "Work available" is simply
+    // !queue.empty(); the idle state RawInput_Drain waits for is
+    // queue.empty() && !busy.
+    std::mutex queueMutex;
+    std::condition_variable workCv;     // wakes the worker
+    std::condition_variable idleCv;     // wakes RawInput_Drain
+    std::vector<RAWINPUT> queue;
+    bool running = false;
+    bool busy = false;                  // the worker holds a batch it is processing
+    std::thread worker;                 // started and joined with lifecycleMutex held
+
+    // Guards the tables, the hold counters, key[], mouse_b and the pause
+    // flag. Readers do not take it.
+    std::mutex stateMutex;
+    std::atomic<bool> paused{ false };  // changed only with stateMutex held
+    unsigned int lastkey[256] = {};     // hold counters, plain like key[]
+    DeviceTable<MouseDev, RI_MAX_MICE> mice;
+    DeviceTable<KbdDev, RI_MAX_KBDS> kbds;
+
+    // Merged mouse state. Atomics: written by the processing thread, read and
+    // reset by any thread, without a lock.
+    std::atomic<long> x{ 0 }, y{ 0 }, wheel{ 0 };
+    std::atomic<long> dx{ 0 }, dy{ 0 }, dwheel{ 0 };
+    std::atomic<float> mouseScale{ 1.0f };
+
+    // Settings and callbacks: set by the application thread, read by the
+    // processing thread. Independent values, so relaxed ordering is enough.
+    std::atomic<KeyCallback> keyCallback{ nullptr };
+    std::atomic<MouseButtonCallback> mouseButtonCallback{ nullptr };
+    std::atomic<CursorPositionCallback> cursorCallback{ nullptr };
+    std::atomic<void (*)(const char*)> logCallback{ nullptr };
+
+    // Guards the usb.ids path and table. The file is read once, on the first
+    // lookup after the path was set.
+    std::mutex usbMutex;
+    std::string usbIdsPath;
+    bool usbIdsLoaded = false;
+    UsbIdsTable usbIds;
+};
+
+State& state() {
+    static State* instance = new State;
+    return *instance;
 }
 
-struct DXTI_MOUSE_STATE
-{
-	long x, y, wheel; //current position
-	long dx, dy, dwheel; //change in position
-	bool left, middle, right; //buttons
-};
+// True on the worker thread. Lets Drain, Initialize and Shutdown refuse to
+// wait for (or join) the very thread they were called on.
+thread_local bool t_onWorker = false;
 
-enum DXTI_MOUSE_BUTTON_STATE //named state of mouse buttons
-{
-	UP = FALSE,
-	DOWN = TRUE,
-};
-struct DXTI_MOUSE_STATE m_mouseStateRaw;
+// ---------------------------------------------------------------------------
+// Logging
+// ---------------------------------------------------------------------------
 
-// --------------------
-// Per-device mouse state (multi-mouse). The merged m_mouseStateRaw above
-// still accumulates everything, so all legacy single-mouse callers are
-// unaffected. Writers: worker thread; readers: main thread -- the small
-// mutex covers the accumulate and the read-and-reset.
-// --------------------
-struct RI_MOUSE_DEV
-{
-	HANDLE handle;
-	long dx, dy, dwheel;
-	int  buttons;          // bit0=left, bit1=right, bit2=middle
-	int  seen;             // 1 once the device has actually sent input --
-	                       // distinguishes real mice from phantom mouse
-	                       // collections on composite keyboards
-	char name[64];         // friendly display name
-	char path[260];        // full raw device path -- the STABLE identity
-	                       // (contains the physical USB port chain); used
-	                       // to persist player assignments across reboots
-};
-static RI_MOUSE_DEV g_mice[RI_MAX_MICE];
-static int g_numMice = 0;
-static std::mutex g_miceMutex;
-
-// --------------------
-// Per-device keyboard state (multi-keyboard). Same model as the mice: the
-// merged key[] above is still written for every event, so all legacy
-// consumers (menus, hotkeys, UI) are unaffected. Key bytes are written by
-// the worker thread and read by the main thread (natural-width writes, same
-// policy as the merged key[]); the mutex guards slot lookup/registration.
-// --------------------
-struct RI_KBD_DEV
-{
-	HANDLE handle;
-	int  seen;                 // 1 once the device has actually sent a key
-	unsigned char key[256];    // VK-indexed, same fixups as the merged key[]
-	char name[64];             // friendly display name
-	char path[260];            // full raw device path (stable identity)
-};
-static RI_KBD_DEV g_kbds[RI_MAX_KBDS];
-static int g_numKbds = 0;
-static std::mutex g_kbdsMutex;
-
-// Derive a short, stable display name from the Raw Input device path,
-// e.g. "\\?\HID#VID_046D&PID_C077#..." -> "HID#VID_046D&PID_C077".
-static void ri_short_device_name(HANDLE hDevice, char* out, size_t outlen)
-{
-	char path[256] = { 0 };
-	UINT sz = sizeof(path) - 1;
-	out[0] = 0;
-
-	if (GetRawInputDeviceInfoA(hDevice, RIDI_DEVICENAME, path, &sz) == (UINT)-1 || !path[0])
-	{
-		snprintf(out, outlen, "MOUSE");
-		return;
-	}
-
-	const char* p = path;
-	if (p[0] == '\\' && p[1] == '\\' && p[2] == '?' && p[3] == '\\')
-		p += 4;
-
-	// copy up to (and including) the second '#'-separated segment
-	size_t o = 0;
-	int hashes = 0;
-	for (; *p && o < outlen - 1; p++)
-	{
-		if (*p == '#' && ++hashes >= 2) break;
-		out[o++] = *p;
-	}
-	out[o] = 0;
-	if (!out[0]) snprintf(out, outlen, "MOUSE");
-}
-
-// True for the Windows-generated Terminal Services / RDP redirected input
-// devices ("\\?\Root#RDP_MOU#0000#...", RDP_KBD for keyboards). They exist
-// on most systems even without a remote session and never carry local
-// input, so they are excluded from the device list.
-static bool ri_is_rdp_device(HANDLE hDevice)
-{
-	char path[256] = { 0 };
-	UINT sz = sizeof(path) - 1;
-	if (GetRawInputDeviceInfoA(hDevice, RIDI_DEVICENAME, path, &sz) == (UINT)-1)
-		return false;
-	return strstr(path, "RDP_MOU") != nullptr ||
-	       strstr(path, "RDP_KBD") != nullptr ||
-	       strstr(path, "Root#RDP") != nullptr;
+void logMessage(const char* format, ...) {
+    const auto callback = state().logCallback.load(std::memory_order_relaxed);
+    if (!callback) return;
+    char text[512];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    callback(text);
 }
 
 // ---------------------------------------------------------------------------
-// Friendly device names (algorithm adapted from MAME's
-// rawinput_device_improve_name): resolve the registry DeviceDesc for a raw
-// device path so the UI can say "Ultimarc I-PAC" or "HID-compliant mouse"
-// instead of a VID/PID string. Falls back to the short VID/PID form when
-// the registry walk comes up empty.
+// Device paths and names
 // ---------------------------------------------------------------------------
+
+// The device path as the ANSI API returns it. Empty when the call fails, for
+// example for a handle that does not name a real device.
+std::string rawDevicePath(HANDLE device) {
+    UINT size = 0;
+    if (GetRawInputDeviceInfoA(device, RIDI_DEVICENAME, nullptr, &size) != 0 || size == 0)
+        return std::string();
+    std::string path(size, '\0');
+    if (GetRawInputDeviceInfoA(device, RIDI_DEVICENAME, &path[0], &size) == (UINT)-1)
+        return std::string();
+    path.resize(std::strlen(path.c_str()));
+    return path;
+}
+
+// Store device paths in an ini-safe form: an ini parser may treat ';' or '#'
+// as the start of a comment, and raw device paths are full of '#'
+// ("\\?\HID#VID_...#instance#{guid}"). Mapping every non-alphanumeric
+// character to '_' keeps the string unique per device instance and survives
+// any round trip. This exact rule is what saved player assignments were
+// stored with, so it must not change.
+std::string sanitizePath(std::string path) {
+    for (char& c : path) {
+        const bool ok = (c >= '0' && c <= '9') ||
+                        (c >= 'A' && c <= 'Z') ||
+                        (c >= 'a' && c <= 'z');
+        if (!ok) c = '_';
+    }
+    return path;
+}
+
+// The Windows-generated Terminal Services / RDP redirected input devices
+// ("\\?\Root#RDP_MOU#0000#...", RDP_KBD for keyboards). They exist on most
+// systems even without a remote session and never carry local input, so they
+// are excluded from the device list.
+bool isRdpDevice(const std::string& path) {
+    return path.find("RDP_MOU") != std::string::npos ||
+           path.find("RDP_KBD") != std::string::npos ||
+           path.find("Root#RDP") != std::string::npos;
+}
+
+// Short stable name derived from the device path, e.g.
+// "\\?\HID#VID_046D&PID_C077#..." -> "HID#VID_046D&PID_C077".
+std::string shortDeviceName(const std::string& path) {
+    const char* p = path.c_str();
+    if (p[0] == '\\' && p[1] == '\\' && p[2] == '?' && p[3] == '\\')
+        p += 4;
+
+    // copy up to the second '#'
+    std::string out;
+    int hashes = 0;
+    for (; *p && out.size() < kMaxNameLength; p++) {
+        if (*p == '#' && ++hashes >= 2) break;
+        out.push_back(*p);
+    }
+    return out.empty() ? std::string(kUnknownDevice) : out;
+}
 
 // DeviceDesc values look like "@input.inf,%hid...%;HID-compliant mouse":
-// everything before the final ';' is an inf reference -- trim it.
-static const char* ri_trim_desc_prefix(const char* desc)
-{
-	const char* semi = strrchr(desc, ';');
-	return semi ? semi + 1 : desc;
+// everything before the final ';' is an inf reference - trim it.
+const char* trimDescPrefix(const char* desc) {
+    const char* semi = std::strrchr(desc, ';');
+    return semi ? semi + 1 : desc;
 }
 
 // "\\?\HID#VID_2516&PID_007F#instance#{guid}" ->
 // "SYSTEM\CurrentControlSet\Enum\HID\VID_2516&PID_007F\instance"
-static bool ri_device_regpath(const char* rawname, char* out, size_t outlen)
-{
-	if (strncmp(rawname, "\\\\?\\", 4) != 0 && strncmp(rawname, "\\??\\", 4) != 0)
-		return false;
+bool deviceRegistryPath(const std::string& rawName, std::string* out) {
+    if (rawName.compare(0, 4, "\\\\?\\") != 0 && rawName.compare(0, 4, "\\??\\") != 0)
+        return false;
 
-	static const char base[] = "SYSTEM\\CurrentControlSet\\Enum\\";
-	size_t o = sizeof(base) - 1;
-	if (o >= outlen) return false;
-	memcpy(out, base, o);
+    std::string reg = "SYSTEM\\CurrentControlSet\\Enum\\";
+    for (size_t i = 4; i < rawName.size(); i++)
+        reg.push_back(rawName[i] == '#' ? '\\' : rawName[i]);
 
-	for (const char* p = rawname + 4; *p && o < outlen - 1; p++)
-		out[o++] = (*p == '#') ? '\\' : *p;
-	out[o] = 0;
-
-	// drop the trailing "{DeviceClasses-guid}" chunk
-	char* last = strrchr(out, '\\');
-	if (!last) return false;
-	*last = 0;
-	return true;
+    // drop the trailing "{DeviceClasses-guid}" chunk
+    const size_t last = reg.rfind('\\');
+    if (last == std::string::npos) return false;
+    reg.resize(last);
+    *out = std::move(reg);
+    return true;
 }
 
-static bool ri_reg_query_string(HKEY key, const char* value, char* out, DWORD outlen)
-{
-	DWORD type = 0, len = outlen - 1;
-	if (RegQueryValueExA(key, value, nullptr, &type, (LPBYTE)out, &len) != ERROR_SUCCESS)
-		return false;
-	if (type != REG_SZ && type != REG_EXPAND_SZ)
-		return false;
-	out[(len < outlen) ? len : outlen - 1] = 0;
-	return out[0] != 0;
+// A REG_SZ / REG_EXPAND_SZ value; empty when missing, of another type or empty.
+std::string registryString(HKEY keyHandle, const char* valueName) {
+    DWORD type = 0, bytes = 0;
+    if (RegQueryValueExA(keyHandle, valueName, nullptr, &type, nullptr, &bytes) != ERROR_SUCCESS)
+        return std::string();
+    if (type != REG_SZ && type != REG_EXPAND_SZ)
+        return std::string();
+    std::string value(static_cast<size_t>(bytes) + 1, '\0');   // room for a missing terminator
+    DWORD length = bytes;
+    if (RegQueryValueExA(keyHandle, valueName, nullptr, &type,
+                         reinterpret_cast<LPBYTE>(&value[0]), &length) != ERROR_SUCCESS)
+        return std::string();
+    value.resize(std::strlen(value.c_str()));
+    return value;
+}
+
+// Name of subkey 'index' of 'parent'; false at the end of the list.
+bool registrySubkeyName(HKEY parent, DWORD index, std::string* name) {
+    char buffer[256];   // a registry key name is at most 255 characters
+    DWORD length = sizeof(buffer);
+    if (RegEnumKeyExA(parent, index, buffer, &length, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
+        return false;
+    name->assign(buffer, length);
+    return true;
 }
 
 // USB-tree fallback for HID nodes without a DeviceDesc: find the USB device
-// whose ParentIdPrefix prefixes our instance id and use its DeviceDesc.
-// rawOut (optional, rawOutLen bytes) receives the untrimmed DeviceDesc.
-static bool ri_name_from_usb_tree(const char* regpath, char* out, size_t outlen, char* rawOut = nullptr, size_t rawOutLen = 0)
-{
-	// instance id = final chunk of the HID regpath, e.g. "7&2f4c...&0&0000"
-	const char* parentid = strrchr(regpath, '\\');
-	if (!parentid) return false;
-	parentid++;
+// whose ParentIdPrefix prefixes our instance id and return its raw DeviceDesc
+// (untrimmed); empty if none.
+std::string usbTreeDeviceDesc(const std::string& hidRegistryPath) {
+    // instance id = final chunk of the HID registry path, e.g. "7&2f4c...&0&0000"
+    const size_t slash = hidRegistryPath.rfind('\\');
+    if (slash == std::string::npos) return std::string();
+    const std::string parentId = hidRegistryPath.substr(slash + 1);
 
-	HKEY usbkey;
-	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Enum\\USB",
-	                  0, KEY_READ, &usbkey) != ERROR_SUCCESS)
-		return false;
+    HKEY usbKey;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Enum\\USB",
+                      0, KEY_READ, &usbKey) != ERROR_SUCCESS)
+        return std::string();
 
-	bool found = false;
-	char vidkeyname[128];
-	for (DWORD i = 0; !found; i++)
-	{
-		DWORD len = sizeof(vidkeyname);
-		if (RegEnumKeyExA(usbkey, i, vidkeyname, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
-			break;
+    std::string found;
+    std::string vidName;
+    for (DWORD i = 0; found.empty() && registrySubkeyName(usbKey, i, &vidName); i++) {
+        HKEY vidKey;
+        if (RegOpenKeyExA(usbKey, vidName.c_str(), 0, KEY_READ, &vidKey) != ERROR_SUCCESS)
+            continue;
 
-		HKEY vidkey;
-		if (RegOpenKeyExA(usbkey, vidkeyname, 0, KEY_READ, &vidkey) != ERROR_SUCCESS)
-			continue;
+        std::string instanceName;
+        for (DWORD j = 0; found.empty() && registrySubkeyName(vidKey, j, &instanceName); j++) {
+            HKEY instanceKey;
+            if (RegOpenKeyExA(vidKey, instanceName.c_str(), 0, KEY_READ, &instanceKey) != ERROR_SUCCESS)
+                continue;
 
-		char instname[128];
-		for (DWORD j = 0; !found; j++)
-		{
-			len = sizeof(instname);
-			if (RegEnumKeyExA(vidkey, j, instname, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
-				break;
-
-			HKEY instkey;
-			if (RegOpenKeyExA(vidkey, instname, 0, KEY_READ, &instkey) != ERROR_SUCCESS)
-				continue;
-
-			char prefix[128];
-			if (ri_reg_query_string(instkey, "ParentIdPrefix", prefix, sizeof(prefix)) &&
-			    strncmp(parentid, prefix, strlen(prefix)) == 0)
-			{
-				char desc[256];
-				if (ri_reg_query_string(instkey, "DeviceDesc", desc, sizeof(desc)))
-				{
-					snprintf(out, outlen, "%s", ri_trim_desc_prefix(desc));
-					if (rawOut && rawOutLen) snprintf(rawOut, rawOutLen, "%s", desc);
-					found = true;
-				}
-			}
-			RegCloseKey(instkey);
-		}
-		RegCloseKey(vidkey);
-	}
-	RegCloseKey(usbkey);
-	return found;
+            const std::string prefix = registryString(instanceKey, "ParentIdPrefix");
+            if (!prefix.empty() && parentId.compare(0, prefix.size(), prefix) == 0)
+                found = registryString(instanceKey, "DeviceDesc");
+            RegCloseKey(instanceKey);
+        }
+        RegCloseKey(vidKey);
+    }
+    RegCloseKey(usbKey);
+    return found;
 }
 
-// usb.ids, loaded once on first use (optional file next to aae.ini / the exe).
-static UsbIdsTable ri_load_usb_ids()
-{
-	UsbIdsTable table;
-	std::ifstream f(getpathM(nullptr, "usb.ids"), std::ios::binary);
-	if (f)
-	{
-		constexpr std::streamoff kMax = 4 * 1024 * 1024;
-		f.seekg(0, std::ios::end);
-		std::streamoff size = f.tellg();
-		f.seekg(0, std::ios::beg);
-		if (size > kMax)
-		{
-			LOG_INFO("RawInput: usb.ids larger than 4 MB; ignored");
-		}
-		else if (size > 0)
-		{
-			std::string text((size_t)size, '\0');
-			f.read(&text[0], size);
-			text.resize((size_t)f.gcount());
-			usb_ids_parse(text.data(), text.size(), &table);
-		}
-	}
-	else
-	{
-		LOG_INFO("RawInput: usb.ids not found; device names without it");
-	}
-	return table;
+// Keyboard/mouse HID collections cannot be opened, so the product name is read
+// from the bus-reported description of the device node or its parent (up to
+// 3 nodes).
+std::string busReportedName(const std::string& path) {
+    const int wideLength = MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, nullptr, 0);
+    if (wideLength <= 0) return std::string();
+    std::vector<WCHAR> widePath(static_cast<size_t>(wideLength));
+    if (MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, widePath.data(), wideLength) <= 0)
+        return std::string();
+
+    WCHAR instanceId[MAX_DEVICE_ID_LEN] = {};
+    ULONG size = sizeof(instanceId);
+    DEVPROPTYPE type = 0;
+    if (CM_Get_Device_Interface_PropertyW(widePath.data(), &DEVPKEY_Device_InstanceId, &type,
+            reinterpret_cast<PBYTE>(instanceId), &size, 0) != CR_SUCCESS ||
+        type != DEVPROP_TYPE_STRING || !instanceId[0])
+        return std::string();
+
+    DEVINST node = 0;
+    if (CM_Locate_DevNodeW(&node, instanceId, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
+        return std::string();
+
+    for (int depth = 0; depth < 3; ++depth) {
+        WCHAR name[256] = {};
+        size = sizeof(name) - sizeof(WCHAR);
+        type = 0;
+        if (CM_Get_DevNode_PropertyW(node, &DEVPKEY_Device_BusReportedDeviceDesc, &type,
+                reinterpret_cast<PBYTE>(name), &size, 0) == CR_SUCCESS &&
+            type == DEVPROP_TYPE_STRING && name[0]) {
+            char utf8[512] = {};
+            if (WideCharToMultiByte(CP_UTF8, 0, name, -1, utf8, sizeof(utf8), nullptr, nullptr) > 0)
+                return std::string(utf8);
+            return std::string();
+        }
+        DEVINST parent = 0;
+        if (CM_Get_Parent(&parent, node, 0) != CR_SUCCESS)
+            break;
+        node = parent;
+    }
+    return std::string();
 }
 
-static const UsbIdsTable& ri_usb_ids()
-{
-	static const UsbIdsTable t = ri_load_usb_ids();
-	return t;
+// The HID product string, read through a query-only handle to the device.
+std::string hidProductString(const std::string& path) {
+    const HANDLE device = CreateFileA(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                      nullptr, OPEN_EXISTING, 0, nullptr);
+    if (device == INVALID_HANDLE_VALUE) return std::string();
+
+    std::string product;
+    WCHAR buffer[128] = {};
+    if (HidD_GetProductString(device, buffer, static_cast<ULONG>(sizeof(buffer) - sizeof(WCHAR))) && buffer[0]) {
+        char utf8[512] = {};
+        if (WideCharToMultiByte(CP_UTF8, 0, buffer, -1, utf8, sizeof(utf8), nullptr, nullptr) > 0)
+            product = utf8;
+    }
+    CloseHandle(device);
+    return product;
 }
 
-// Keyboard/mouse HID collections can't be opened, so the product name is read from
-// the bus-reported description of the device node or its parent (up to 3 nodes).
-static std::string ri_bus_reported_name(const char* path)
-{
-	WCHAR wpath[512] = { 0 };
-	if (MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, (int)(sizeof(wpath) / sizeof(WCHAR))) <= 0)
-		return std::string();
+// Reads the usb.ids file named by usbIdsPath into usbIds. Returns the message
+// to log (the caller logs it after releasing the usb mutex). Called with the
+// usb mutex held.
+std::string loadUsbIds(State& s) {
+    s.usbIds = UsbIdsTable();
 
-	WCHAR instId[512] = { 0 };
-	ULONG size = (ULONG)sizeof(instId);
-	DEVPROPTYPE type = 0;
-	if (CM_Get_Device_Interface_PropertyW(wpath, &DEVPKEY_Device_InstanceId, &type,
-		(PBYTE)instId, &size, 0) != CR_SUCCESS || type != DEVPROP_TYPE_STRING || !instId[0])
-		return std::string();
+    const int wideLength = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.usbIdsPath.c_str(), -1, nullptr, 0);
+    std::vector<WCHAR> widePath(wideLength > 0 ? static_cast<size_t>(wideLength) : 1);
+    if (wideLength <= 0 ||
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.usbIdsPath.c_str(), -1, widePath.data(), wideLength) <= 0)
+        return "RawInput: usb.ids path is not valid UTF-8; device names without it";
 
-	DEVINST dev = 0;
-	if (CM_Locate_DevNodeW(&dev, instId, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
-		return std::string();
+    std::ifstream file(widePath.data(), std::ios::binary);
+    if (!file)
+        return "RawInput: usb.ids not found; device names without it";
 
-	for (int depth = 0; depth < 3; ++depth)
-	{
-		WCHAR name[256] = { 0 };
-		size = (ULONG)sizeof(name) - sizeof(WCHAR);
-		type = 0;
-		if (CM_Get_DevNode_PropertyW(dev, &DEVPKEY_Device_BusReportedDeviceDesc, &type,
-			(PBYTE)name, &size, 0) == CR_SUCCESS && type == DEVPROP_TYPE_STRING && name[0])
-		{
-			char utf8[512] = { 0 };
-			if (WideCharToMultiByte(CP_UTF8, 0, name, -1, utf8, (int)sizeof(utf8), nullptr, nullptr) > 0)
-				return std::string(utf8);
-			return std::string();
-		}
-		DEVINST parent = 0;
-		if (CM_Get_Parent(&parent, dev, 0) != CR_SUCCESS)
-			break;
-		dev = parent;
-	}
-	return std::string();
+    file.seekg(0, std::ios::end);
+    const std::streamoff size = file.tellg();
+    file.seekg(0, std::ios::beg);
+    if (size > kMaxUsbIdsBytes)
+        return "RawInput: usb.ids larger than 4 MB; ignored";
+    if (size > 0) {
+        std::string text(static_cast<size_t>(size), '\0');
+        file.read(&text[0], size);
+        text.resize(static_cast<size_t>(file.gcount()));
+        usb_ids_parse(text.data(), text.size(), &s.usbIds);
+    }
+    return "RawInput: usb.ids loaded";
 }
 
-// Resolve the best display name for a device (see device_pick_name for the order).
-static void ri_friendly_device_name(HANDLE hDevice, char* out, size_t outlen)
-{
-	char path[256] = { 0 };
-	UINT sz = sizeof(path) - 1;
-	out[0] = 0;
-
-	if (GetRawInputDeviceInfoA(hDevice, RIDI_DEVICENAME, path, &sz) == (UINT)-1 || !path[0])
-	{
-		snprintf(out, outlen, "UNKNOWN DEVICE");
-		return;
-	}
-
-	DeviceNameSources src;
-
-	// Registry DeviceDesc: HID node first; when missing or generic, the USB tree too.
-	char rawDesc[256] = { 0 };
-	bool haveRaw = false;
-	char regpath[512];
-	if (ri_device_regpath(path, regpath, sizeof(regpath)))
-	{
-		HKEY key;
-		if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, regpath, 0, KEY_READ, &key) == ERROR_SUCCESS)
-		{
-			haveRaw = ri_reg_query_string(key, "DeviceDesc", rawDesc, sizeof(rawDesc));
-			RegCloseKey(key);
-		}
-
-		bool needUsb = !haveRaw || device_desc_is_generic(rawDesc);
-		if (needUsb && strstr(regpath, "HID"))
-		{
-			char trimmed[256], usbRaw[256] = { 0 };
-			if (ri_name_from_usb_tree(regpath, trimmed, sizeof(trimmed), usbRaw, sizeof(usbRaw)) && usbRaw[0])
-			{
-				// keep a generic HID-node value as the fallback unless the USB one is better
-				if (!haveRaw || !device_desc_is_generic(usbRaw))
-				{
-					snprintf(rawDesc, sizeof(rawDesc), "%s", usbRaw);
-					haveRaw = true;
-				}
-			}
-		}
-	}
-	if (haveRaw)
-	{
-		if (device_desc_is_generic(rawDesc))
-			src.genericDesc = ri_trim_desc_prefix(rawDesc);
-		else
-			src.vendorDesc = ri_trim_desc_prefix(rawDesc);
-	}
-
-	// HID product string.
-	{
-		HANDLE h = CreateFileA(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-		if (h != INVALID_HANDLE_VALUE)
-		{
-			WCHAR buf[128] = { 0 };
-			if (HidD_GetProductString(h, buf, (ULONG)(sizeof(buf) - sizeof(WCHAR))) && buf[0])
-			{
-				char utf8[512] = { 0 };
-				if (WideCharToMultiByte(CP_UTF8, 0, buf, -1, utf8, (int)sizeof(utf8), nullptr, nullptr) > 0)
-					src.hidProduct = utf8;
-			}
-			CloseHandle(h);
-		}
-	}
-	if (src.hidProduct.empty())
-		src.hidProduct = ri_bus_reported_name(path);
-
-	// usb.ids lookup, only when nothing better has named the device.
-	uint16_t vid = 0, pid = 0;
-	if (device_path_vid_pid(path, &vid, &pid))
-	{
-		src.hasVidPid = true;
-		src.pid = pid;
-		if (src.vendorDesc.empty() && src.hidProduct.empty())
-		{
-			std::string v, p;
-			if (usb_ids_find(ri_usb_ids(), vid, pid, &v, &p))
-			{
-				src.idsVendor = v;
-				src.idsProduct = p;
-			}
-		}
-	}
-
-	char shortName[64];
-	ri_short_device_name(hDevice, shortName, sizeof(shortName));
-	src.shortForm = shortName;
-
-	snprintf(out, outlen, "%s", device_name_ascii(device_pick_name(src)).c_str());
+bool usbIdsFind(State& s, uint16_t vid, uint16_t pid, std::string* vendor, std::string* product) {
+    std::string note;
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lock(s.usbMutex);
+        if (s.usbIdsPath.empty()) return false;
+        if (!s.usbIdsLoaded) {
+            note = loadUsbIds(s);
+            s.usbIdsLoaded = true;
+        }
+        found = usb_ids_find(s.usbIds, vid, pid, vendor, product);
+    }
+    if (!note.empty()) logMessage("%s", note.c_str());
+    return found;
 }
 
-// Store device paths in an ini-safe form: the ini parser strips everything
-// after ';' or '#' as an inline comment, and raw device paths are full of
-// '#' ("\\?\HID#VID_...#instance#{guid}") -- a raw path saved to the ini
-// came back truncated and never matched again ("assigned device not
-// attached" after every restart). Mapping every non-alphanumeric character
-// to '_' keeps the string unique per device instance and survives any
-// round-trip. Both the stored table entry and the persisted config value
-// use this form, so comparisons are always sanitized-vs-sanitized.
-static void ri_sanitize_path(char* path)
-{
-	for (char* p = path; *p; p++)
-	{
-		const char c = *p;
-		const bool ok = (c >= '0' && c <= '9') ||
-		                (c >= 'A' && c <= 'Z') ||
-		                (c >= 'a' && c <= 'z');
-		if (!ok) *p = '_';
-	}
+// Resolves the best display name for a device (see device_pick_name for the
+// order; the algorithm is adapted from MAME's rawinput_device_improve_name).
+// 'path' is the ANSI device path and is not empty.
+std::string friendlyDeviceName(State& s, const std::string& path) {
+    DeviceNameSources src;
+
+    // Registry DeviceDesc: HID node first; when missing or generic, the USB tree too.
+    std::string rawDesc;
+    std::string registryPath;
+    if (deviceRegistryPath(path, &registryPath)) {
+        HKEY node;
+        if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, registryPath.c_str(), 0, KEY_READ, &node) == ERROR_SUCCESS) {
+            rawDesc = registryString(node, "DeviceDesc");
+            RegCloseKey(node);
+        }
+
+        const bool needUsb = rawDesc.empty() || device_desc_is_generic(rawDesc.c_str());
+        if (needUsb && registryPath.find("HID") != std::string::npos) {
+            const std::string usbDesc = usbTreeDeviceDesc(registryPath);
+            // keep a generic HID-node value as the fallback unless the USB one is better
+            if (!usbDesc.empty() && (rawDesc.empty() || !device_desc_is_generic(usbDesc.c_str())))
+                rawDesc = usbDesc;
+        }
+    }
+    if (!rawDesc.empty()) {
+        if (device_desc_is_generic(rawDesc.c_str()))
+            src.genericDesc = trimDescPrefix(rawDesc.c_str());
+        else
+            src.vendorDesc = trimDescPrefix(rawDesc.c_str());
+    }
+
+    src.hidProduct = hidProductString(path);
+    if (src.hidProduct.empty())
+        src.hidProduct = busReportedName(path);
+
+    // usb.ids lookup, only when nothing better has named the device.
+    uint16_t vid = 0, pid = 0;
+    if (device_path_vid_pid(path.c_str(), &vid, &pid)) {
+        src.hasVidPid = true;
+        src.pid = pid;
+        if (src.vendorDesc.empty() && src.hidProduct.empty()) {
+            std::string vendor, product;
+            if (usbIdsFind(s, vid, pid, &vendor, &product)) {
+                src.idsVendor = vendor;
+                src.idsProduct = product;
+            }
+        }
+    }
+
+    src.shortForm = shortDeviceName(path);
+
+    std::string name = device_name_ascii(device_pick_name(src));
+    if (name.size() > kMaxNameLength) name.resize(kMaxNameLength);
+    return name;
 }
 
-// Find (or register) the per-device slot for hDevice. Called with
-// g_miceMutex held. Returns -1 for injected input (hDevice == NULL),
-// for RDP virtual devices, or when the table is full.
-static int ri_mouse_slot(HANDLE hDevice)
-{
-	if (!hDevice) return -1;
+struct ResolvedDevice {
+    bool reject = false;       // an RDP virtual device: never registered
+    std::string name;
+    std::string path;          // sanitized
+};
 
-	for (int i = 0; i < g_numMice; i++)
-		if (g_mice[i].handle == hDevice) return i;
-
-	if (g_numMice >= RI_MAX_MICE) return -1;
-	if (ri_is_rdp_device(hDevice)) return -1;
-
-	int i = g_numMice;
-	ZeroMemory(&g_mice[i], sizeof(g_mice[i]));
-	g_mice[i].handle = hDevice;
-	ri_friendly_device_name(hDevice, g_mice[i].name, sizeof(g_mice[i].name));
-
-	UINT psz = sizeof(g_mice[i].path) - 1;
-	if (GetRawInputDeviceInfoA(hDevice, RIDI_DEVICENAME, g_mice[i].path, &psz) == (UINT)-1)
-		g_mice[i].path[0] = 0;
-	ri_sanitize_path(g_mice[i].path);
-
-	g_numMice++;
-	LOG_INFO("RawInput: mouse %d registered: %s", i + 1, g_mice[i].name);
-	return i;
+// Looks a new device up: the path, the RDP check and the friendly name. This
+// reads the registry and opens the device, so the caller does not hold the
+// state mutex. A handle the system does not know (as the tests use) still
+// registers, with the fallback name and an empty path.
+ResolvedDevice resolveDevice(State& s, HANDLE device) {
+    ResolvedDevice resolved;
+    const std::string path = rawDevicePath(device);
+    if (isRdpDevice(path)) {
+        resolved.reject = true;
+        return resolved;
+    }
+    resolved.name = path.empty() ? std::string(kUnknownDevice) : friendlyDeviceName(s, path);
+    resolved.path = sanitizePath(path);
+    return resolved;
 }
 
-// Keyboard twin of ri_mouse_slot. Called with g_kbdsMutex held.
-static int ri_kbd_slot(HANDLE hDevice)
-{
-	if (!hDevice) return -1;
+// Finds the slot for 'device' in 'table', registering the device first if it
+// is new. Returns -1 for injected input (null handle), RDP devices, and a
+// full table. Called with 'lock' (on the state mutex) held. For a new device
+// the lock is released while the name is resolved and while the registration
+// is logged, and is held again on return - so the caller must check the
+// pause flag again afterwards.
+template <class Dev, int Capacity>
+int deviceSlot(State& s, std::unique_lock<std::mutex>& lock, DeviceTable<Dev, Capacity>& table,
+               HANDLE device, const char* kind) {
+    if (!device) return -1;
 
-	for (int i = 0; i < g_numKbds; i++)
-		if (g_kbds[i].handle == hDevice) return i;
+    int slot = table.find(device);
+    if (slot >= 0) return slot;
+    if (table.size() >= Capacity) return -1;
 
-	if (g_numKbds >= RI_MAX_KBDS) return -1;
-	if (ri_is_rdp_device(hDevice)) return -1;
+    lock.unlock();
+    ResolvedDevice resolved = resolveDevice(s, device);
+    lock.lock();
 
-	int i = g_numKbds;
-	ZeroMemory(&g_kbds[i], sizeof(g_kbds[i]));
-	g_kbds[i].handle = hDevice;
-	ri_friendly_device_name(hDevice, g_kbds[i].name, sizeof(g_kbds[i].name));
+    if (resolved.reject) return -1;
+    slot = table.find(device);          // another thread may have registered it meanwhile
+    if (slot >= 0) return slot;
+    slot = table.size();
+    if (slot >= Capacity) return -1;
 
-	UINT psz = sizeof(g_kbds[i].path) - 1;
-	if (GetRawInputDeviceInfoA(hDevice, RIDI_DEVICENAME, g_kbds[i].path, &psz) == (UINT)-1)
-		g_kbds[i].path[0] = 0;
-	ri_sanitize_path(g_kbds[i].path);
+    Dev& dev = table.devs[slot];
+    dev.reset();
+    dev.handle = device;
+    dev.name = resolved.name;
+    dev.path = std::move(resolved.path);
+    table.count.store(slot + 1, std::memory_order_release);
 
-	g_numKbds++;
-	LOG_INFO("RawInput: keyboard %d registered: %s", i + 1, g_kbds[i].name);
-	return i;
+    lock.unlock();
+    logMessage("RawInput: %s %d registered: %s", kind, slot + 1, table.devs[slot].name.c_str());
+    lock.lock();
+    return slot;
 }
 
-// Pre-register every mouse and keyboard present at init so counts/names are
-// available to the menu before any of them produce input.
-static void ri_enumerate_devices(void)
-{
-	UINT count = 0;
-	if (GetRawInputDeviceList(nullptr, &count, sizeof(RAWINPUTDEVICELIST)) != 0 || count == 0)
-		return;
+// Pre-registers every mouse and keyboard present at initialization, so counts
+// and names are available before any of them produces input.
+void enumerateDevices(State& s) {
+    UINT count = 0;
+    if (GetRawInputDeviceList(nullptr, &count, sizeof(RAWINPUTDEVICELIST)) != 0 || count == 0)
+        return;
 
-	RAWINPUTDEVICELIST* list = new (std::nothrow) RAWINPUTDEVICELIST[count];
-	if (!list) return;
+    std::vector<RAWINPUTDEVICELIST> list(count);
+    count = GetRawInputDeviceList(list.data(), &count, sizeof(RAWINPUTDEVICELIST));
+    if (count == (UINT)-1) return;
 
-	count = GetRawInputDeviceList(list, &count, sizeof(RAWINPUTDEVICELIST));
-	if (count != (UINT)-1)
-	{
-		for (UINT i = 0; i < count; i++)
-		{
-			if (list[i].dwType == RIM_TYPEMOUSE)
-			{
-				std::lock_guard<std::mutex> lock(g_miceMutex);
-				ri_mouse_slot(list[i].hDevice);
-			}
-			else if (list[i].dwType == RIM_TYPEKEYBOARD)
-			{
-				std::lock_guard<std::mutex> lock(g_kbdsMutex);
-				ri_kbd_slot(list[i].hDevice);
-			}
-		}
-	}
-	delete[] list;
+    for (UINT i = 0; i < count; i++) {
+        std::unique_lock<std::mutex> lock(s.stateMutex);
+        if (list[i].dwType == RIM_TYPEMOUSE)
+            deviceSlot(s, lock, s.mice, list[i].hDevice, "mouse");
+        else if (list[i].dwType == RIM_TYPEKEYBOARD)
+            deviceSlot(s, lock, s.kbds, list[i].hDevice, "keyboard");
+    }
 }
 
-// GLFW style callbacks
-static MouseButtonCallback g_mouseButtonCallback = nullptr;
-static CursorPositionCallback g_cursorPositionCallback = nullptr;
-static KeyCallback g_keyCallback = nullptr;
+// ---------------------------------------------------------------------------
+// Record processing
+// ---------------------------------------------------------------------------
 
-static std::atomic<bool> isInputPaused{ false };
+void processKeyboard(State& s, const RAWINPUT& record) {
+    const RAWKEYBOARD& kbd = record.data.keyboard;
+    UINT virtualKey = kbd.VKey;
+    UINT scanCode = kbd.MakeCode;
+    const bool isE0 = (kbd.Flags & RI_KEY_E0) != 0;
+    const bool isE1 = (kbd.Flags & RI_KEY_E1) != 0;
+    const bool isBreak = (kbd.Flags & RI_KEY_BREAK) != 0;
 
-// Track whether we have been initialized (thread is running)
-static std::atomic<bool> s_initialized{ false };
+    if (virtualKey == 255) return;
 
-// -----------------------------------------------------------------------------
-// RawInput_SetPaused
-// Description:
-//  Pauses raw input processing and flushes current states so keys/buttons
-//  don't get stuck down when losing focus.
-// -----------------------------------------------------------------------------
-void RawInput_SetPaused(bool paused) {
-	bool wasPaused = isInputPaused.exchange(paused);
+    // With NumLock on, Windows wraps the dedicated cursor/navigation keys in
+    // synthetic Shift make/break events (E0-prefixed 0x2A / 0x36). A real
+    // Shift key never carries E0, so drop these before they reach the key
+    // state or the callback; otherwise a program sees Shift around the arrows.
+    if ((virtualKey == VK_SHIFT || virtualKey == VK_LSHIFT || virtualKey == VK_RSHIFT) && isE0 &&
+        ((scanCode & 0x7F) == 0x2A || (scanCode & 0x7F) == 0x36))
+        return;
 
-	if (paused && !wasPaused) {
-		std::lock_guard<std::mutex> lock(inputQueueMutex);
+    if (virtualKey == VK_SHIFT)
+        virtualKey = MapVirtualKey(scanCode, MAPVK_VSC_TO_VK_EX);
+    else if (virtualKey == VK_NUMLOCK)
+        scanCode |= 0x100;
 
-		// Clear any queued raw inputs
-		std::queue<RAWINPUT> emptyQueue;
-		std::swap(inputQueue, emptyQueue);
+    // E0 and E1 are escape sequences used for certain special keys, such as
+    // PRINT and PAUSE/BREAK.
+    // See http://www.win.tue.nl/~aeb/linux/kbd/scancodes-1.html
+    if (isE1 && virtualKey == VK_PAUSE)
+        scanCode = 0x45;
+    else if (isE1)
+        scanCode = MapVirtualKey(virtualKey, MAPVK_VK_TO_VSC);
 
-		// Clear keyboard states to prevent stuck keys
-		SecureZeroMemory(key, sizeof(key));
-		SecureZeroMemory(lastkey, sizeof(lastkey));
+    switch (virtualKey) {
+    case VK_CONTROL: virtualKey = isE0 ? VK_RCONTROL : VK_LCONTROL; break;
+    case VK_MENU: virtualKey = isE0 ? VK_RMENU : VK_LMENU; break;
+    case VK_RETURN: if (isE0) virtualKey = VK_SEPARATOR; break;
+    case VK_INSERT: if (!isE0) virtualKey = VK_NUMPAD0; break;
+    case VK_DELETE: if (!isE0) virtualKey = VK_DECIMAL; break;
+    case VK_HOME: if (!isE0) virtualKey = VK_NUMPAD7; break;
+    case VK_END: if (!isE0) virtualKey = VK_NUMPAD1; break;
+    case VK_PRIOR: if (!isE0) virtualKey = VK_NUMPAD9; break;
+    case VK_NEXT: if (!isE0) virtualKey = VK_NUMPAD3; break;
+    case VK_LEFT: if (!isE0) virtualKey = VK_NUMPAD4; break;
+    case VK_RIGHT: if (!isE0) virtualKey = VK_NUMPAD6; break;
+    case VK_UP: if (!isE0) virtualKey = VK_NUMPAD8; break;
+    case VK_DOWN: if (!isE0) virtualKey = VK_NUMPAD2; break;
+    case VK_CLEAR: if (!isE0) virtualKey = VK_NUMPAD5; break;
+    default: break;
+    }
 
-		// Clear mouse button states
-		mouse_b = 0;
-		m_mouseStateRaw.left = UP;
-		m_mouseStateRaw.right = UP;
-		m_mouseStateRaw.middle = UP;
+    // Every table index is masked, so a bad VKey cannot write outside the
+    // tables; the callback sees the same code that key[] was written with.
+    const unsigned int index = virtualKey & 0xFF;
 
-		// Clear relative motion deltas so the camera doesn't jump on return
-		m_mouseStateRaw.dx = 0;
-		m_mouseStateRaw.dy = 0;
-		m_mouseStateRaw.dwheel = 0;
+    {
+        std::unique_lock<std::mutex> lock(s.stateMutex);
+        if (s.paused.load(std::memory_order_relaxed)) return;
+        const int slot = deviceSlot(s, lock, s.kbds, record.header.hDevice, "keyboard");
+        // deviceSlot may have released the lock for a new device: a pause
+        // that arrived meanwhile must still win, or this record would set a
+        // key after the pause cleared them all.
+        if (s.paused.load(std::memory_order_relaxed)) return;
 
-		// Clear per-device deltas and buttons too
-		{
-			std::lock_guard<std::mutex> mlock(g_miceMutex);
-			for (int i = 0; i < g_numMice; i++)
-			{
-				g_mice[i].dx = g_mice[i].dy = g_mice[i].dwheel = 0;
-				g_mice[i].buttons = 0;
-			}
-		}
+        if (isBreak) {
+            key[index] = 0;
+            s.lastkey[index] = 0;
+        } else {
+            key[index] = 1;
+            // Counts the make and every auto-repeat. It stops at the top of
+            // its range instead of wrapping, so a held key never reads as 0.
+            if (s.lastkey[index] != UINT_MAX) ++s.lastkey[index];
+        }
 
-		// Clear per-device keyboard state (prevents stuck keys)
-		{
-			std::lock_guard<std::mutex> klock(g_kbdsMutex);
-			for (int i = 0; i < g_numKbds; i++)
-				SecureZeroMemory(g_kbds[i].key, sizeof(g_kbds[i].key));
-		}
-	}
+        // per-device state: same fixed-up key, so a device table always
+        // agrees with the merged key[] for the same event
+        if (slot >= 0) {
+            KbdDev& dev = s.kbds.devs[slot];
+            dev.seen.store(1, std::memory_order_relaxed);
+            dev.keys[index] = isBreak ? 0 : 1;
+        }
+    }
+
+    // Callbacks run with no lock held, so they may call back into the library.
+    const KeyCallback callback = s.keyCallback.load(std::memory_order_relaxed);
+    if (callback)
+        callback(static_cast<int>(index), static_cast<int>(scanCode), isBreak ? 0 : 1, GetModifierFlags());
 }
 
-// -----------------------------------------------------------------------------
-// GetModifierFlags
-// Description:
-//   Returns a bitmask of currently-held modifier keys via GetAsyncKeyState().
-//   Uses RI_MOD_SHIFT/CONTROL/ALT/SUPER flags.
-// -----------------------------------------------------------------------------
-int GetModifierFlags()
-{
-	int mods = 0;
-	if (GetAsyncKeyState(VK_SHIFT) & 0x8000)
-		mods |= RI_MOD_SHIFT;
-	if (GetAsyncKeyState(VK_CONTROL) & 0x8000)
-		mods |= RI_MOD_CONTROL;
-	if (GetAsyncKeyState(VK_MENU) & 0x8000)
-		mods |= RI_MOD_ALT;
-	if ((GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000))
-		mods |= RI_MOD_SUPER;
-	return mods;
+void processMouse(State& s, const RAWINPUT& record) {
+    const RAWMOUSE& mouse = record.data.mouse;
+    const long deltaX = mouse.lLastX;
+    const long deltaY = mouse.lLastY;
+    const USHORT buttonFlags = mouse.usButtonFlags;
+
+    // usButtonFlags is a bitmask - several flags can be set in one record.
+    // The wheel delta is a signed 16-bit value stored in an unsigned field.
+    const long wheelDelta = (buttonFlags & RI_MOUSE_WHEEL)
+        ? static_cast<long>(static_cast<SHORT>(mouse.usButtonData)) : 0L;
+
+    struct ButtonEvent { int button; int action; };
+    ButtonEvent events[6];
+    int eventCount = 0;
+    long positionX = 0, positionY = 0;
+
+    {
+        std::unique_lock<std::mutex> lock(s.stateMutex);
+        if (s.paused.load(std::memory_order_relaxed)) return;
+        const int slot = deviceSlot(s, lock, s.mice, record.header.hDevice, "mouse");
+        // see processKeyboard: the pause check must come after deviceSlot
+        if (s.paused.load(std::memory_order_relaxed)) return;
+
+        // The merged motion accumulates every delta. The absolute position
+        // advances by this record's delta only.
+        s.dx.fetch_add(deltaX, std::memory_order_relaxed);
+        s.dy.fetch_add(deltaY, std::memory_order_relaxed);
+        positionX = s.x.fetch_add(deltaX, std::memory_order_relaxed) + deltaX;
+        positionY = s.y.fetch_add(deltaY, std::memory_order_relaxed) + deltaY;
+        if (wheelDelta) {
+            s.dwheel.fetch_add(wheelDelta, std::memory_order_relaxed);
+            s.wheel.fetch_add(wheelDelta, std::memory_order_relaxed);
+        }
+
+        // Button transitions, in a fixed order: for each button, down then up.
+        int merged = mouse_b;
+        int perDevice = 0;
+        MouseDev* dev = nullptr;
+        if (slot >= 0) {
+            dev = &s.mice.devs[slot];
+            perDevice = dev->buttons.load(std::memory_order_relaxed);
+            dev->seen.store(1, std::memory_order_relaxed);
+            dev->dx.fetch_add(deltaX, std::memory_order_relaxed);
+            dev->dy.fetch_add(deltaY, std::memory_order_relaxed);
+            if (wheelDelta) dev->dwheel.fetch_add(wheelDelta, std::memory_order_relaxed);
+        }
+        static const struct {
+            USHORT downFlag;
+            USHORT upFlag;
+        } kButtons[3] = {
+            { RI_MOUSE_LEFT_BUTTON_DOWN,   RI_MOUSE_LEFT_BUTTON_UP },
+            { RI_MOUSE_RIGHT_BUTTON_DOWN,  RI_MOUSE_RIGHT_BUTTON_UP },
+            { RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_UP },
+        };
+        for (int b = 0; b < 3; b++) {
+            const int bit = 1 << b;
+            if (buttonFlags & kButtons[b].downFlag) {
+                merged |= bit;
+                perDevice |= bit;
+                events[eventCount++] = { b, 1 };
+            }
+            if (buttonFlags & kButtons[b].upFlag) {
+                merged &= ~bit;
+                perDevice &= ~bit;
+                events[eventCount++] = { b, 0 };
+            }
+        }
+        mouse_b = merged;
+        if (dev) dev->buttons.store(perDevice, std::memory_order_relaxed);
+    }
+
+    // Callbacks run with no lock held. The modifier state is read only when a
+    // button callback will use it.
+    const CursorPositionCallback cursor = s.cursorCallback.load(std::memory_order_relaxed);
+    if (cursor)
+        cursor(static_cast<double>(positionX), static_cast<double>(positionY));
+
+    const MouseButtonCallback button = s.mouseButtonCallback.load(std::memory_order_relaxed);
+    if (button && eventCount > 0) {
+        const int mods = GetModifierFlags();
+        for (int i = 0; i < eventCount; i++)
+            button(events[i].button, events[i].action, mods);
+    }
 }
 
-// -----------------------------------------------------------------------------
-// SetKeyCallback
-// Description:
-//   Registers a callback function for keyboard key events.
-// -----------------------------------------------------------------------------
-void SetKeyCallback(KeyCallback callback) {
-	g_keyCallback = callback;
+void processRecord(State& s, const RAWINPUT& record) {
+    if (record.header.dwType == RIM_TYPEKEYBOARD)
+        processKeyboard(s, record);
+    else if (record.header.dwType == RIM_TYPEMOUSE)
+        processMouse(s, record);
 }
 
-// -----------------------------------------------------------------------------
-// RawInput_Initialize
-// Description:
-//   Initializes raw input devices (keyboard and mouse) for the given window.
-// -----------------------------------------------------------------------------
-HRESULT RawInput_Initialize(HWND hWnd)
-{
-	// Guard against double-init: shut down previous instance first
-	if (s_initialized.load()) {
-		LOG_INFO("RawInput_Initialize: already initialized, shutting down previous instance");
-		RawInput_Shutdown();
-	}
+// ---------------------------------------------------------------------------
+// Worker thread and submission
+// ---------------------------------------------------------------------------
 
-	RAWINPUTDEVICE Rid[2]{};
+void workerMain(State& s) {
+    t_onWorker = true;
+    std::vector<RAWINPUT> batch;
+    std::unique_lock<std::mutex> lock(s.queueMutex);
+    for (;;) {
+        s.workCv.wait(lock, [&s] { return !s.running || !s.queue.empty(); });
+        if (!s.running)
+            return;
 
-	Rid[0].usUsagePage = 0x01;
-	Rid[0].usUsage = 0x02;
-	Rid[0].dwFlags = RIDEV_INPUTSINK;			//RIDEV_NOLEGACY | RIDEV_CAPTUREMOUSE | RIDEV_INPUTSINK;
-	Rid[0].hwndTarget = hWnd;
+        // The queue gets the (empty) vector this thread used last time, so
+        // neither side allocates in steady state.
+        batch.swap(s.queue);
+        s.busy = true;
+        lock.unlock();
 
-	Rid[1].usUsagePage = 0x01;
-	Rid[1].usUsage = 0x06;
-	Rid[1].dwFlags = RIDEV_INPUTSINK;
-	Rid[1].hwndTarget = hWnd;
+        for (const RAWINPUT& record : batch)
+            processRecord(s, record);
+        batch.clear();
 
-	ZeroMemory(key, sizeof(key));
-	ZeroMemory(lastkey, sizeof(lastkey));
-	ZeroMemory(&m_mouseStateRaw, sizeof(m_mouseStateRaw));
-
-	{
-		std::lock_guard<std::mutex> lock(g_miceMutex);
-		ZeroMemory(g_mice, sizeof(g_mice));
-		g_numMice = 0;
-	}
-	{
-		std::lock_guard<std::mutex> lock(g_kbdsMutex);
-		ZeroMemory(g_kbds, sizeof(g_kbds));
-		g_numKbds = 0;
-	}
-
-	windowHandle = hWnd;
-	if (FALSE == RegisterRawInputDevices(Rid, 2, sizeof(Rid[0]))) //registers both mouse and keyboard
-		return E_FAIL;
-
-	ri_enumerate_devices();
-	LOG_INFO("RawInput: %d mouse device(s), %d keyboard device(s) present",
-		RawInput_GetMouseCount(), RawInput_GetKeyboardCount());
-
-	inputThreadExit = false;
-	inputThreadRun = false;
-	inputThread = std::thread(input_thread_func);
-	s_initialized = true;
-	LOG_INFO("RawInput thread: started");
-	return S_OK;
+        lock.lock();
+        s.busy = false;
+        if (s.queue.empty())
+            s.idleCv.notify_all();
+    }
 }
 
-// -----------------------------------------------------------------------------
-// RawInput_ProcessInput - now only enqueues input and signals worker
-// -----------------------------------------------------------------------------
-LRESULT RawInput_ProcessInput(HWND hWnd, WPARAM wParam, LPARAM lParam) {
-	// If input is paused, discard the event to Windows Default Proc
-	if (isInputPaused.load()) {
-		return DefWindowProc(hWnd, WM_INPUT, wParam, lParam);
-	}
-
-	RAWINPUT input;
-	UINT size = sizeof(input);
-	GetRawInputData((HRAWINPUT)lParam, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER));
-
-	{
-		std::lock_guard<std::mutex> lock(inputQueueMutex);
-		inputQueue.push(input);
-		inputThreadRun = true;
-	}
-	inputCV.notify_one();
-
-	return DefWindowProc(hWnd, WM_INPUT, wParam, lParam);
+// Hands one record to the worker, or processes it here in synchronous mode.
+void submit(State& s, const RAWINPUT& record) {
+    if (!s.threaded.load(std::memory_order_acquire)) {
+        processRecord(s, record);
+        return;
+    }
+    try {
+        {
+            std::lock_guard<std::mutex> lock(s.queueMutex);
+            if (!s.running) return;
+            s.queue.push_back(record);
+        }
+        s.workCv.notify_one();
+    } catch (...) {
+        // Out of memory: drop this record rather than throw into the window procedure.
+    }
 }
 
-// -----------------------------------------------------------------------------
-// Input Thread Function - processes queued events in batches
-// -----------------------------------------------------------------------------
-static void input_thread_func() {
-	std::unique_lock<std::mutex> lock(inputQueueMutex);
-	while (!inputThreadExit) {
-		inputCV.wait(lock, [] { return inputThreadExit || inputThreadRun.load(); });
-		if (inputThreadExit) break;
+// Clears every key, button and pending motion. Called with the state mutex held.
+void clearInputState(State& s) {
+    std::memset(key, 0, sizeof(key));
+    std::memset(s.lastkey, 0, sizeof(s.lastkey));
+    mouse_b = 0;
+    s.dx.store(0, std::memory_order_relaxed);
+    s.dy.store(0, std::memory_order_relaxed);
+    s.dwheel.store(0, std::memory_order_relaxed);
 
-		// Swap queue to local for batch processing
-		std::queue<RAWINPUT> localQueue;
-		std::swap(localQueue, inputQueue);
-		inputThreadRun = false;
-		lock.unlock();
-
-		while (!localQueue.empty()) {
-			RawInput_ProcessInternal(localQueue.front());
-			localQueue.pop();
-		}
-
-		lock.lock();
-	}
-	LOG_INFO("RawInput thread: exiting");
+    const int mice = s.mice.size();
+    for (int i = 0; i < mice; i++) {
+        MouseDev& dev = s.mice.devs[i];
+        dev.dx.store(0, std::memory_order_relaxed);
+        dev.dy.store(0, std::memory_order_relaxed);
+        dev.dwheel.store(0, std::memory_order_relaxed);
+        dev.buttons.store(0, std::memory_order_relaxed);
+    }
+    const int kbds = s.kbds.size();
+    for (int i = 0; i < kbds; i++)
+        std::memset(s.kbds.devs[i].keys, 0, sizeof(s.kbds.devs[i].keys));
 }
 
-// -----------------------------------------------------------------------------
-// Shutdown helper
-// -----------------------------------------------------------------------------
+// Unregisters the keyboard and mouse usages. (Removal takes a null target.)
+void unregisterDevices() {
+    RAWINPUTDEVICE devices[2] = {};
+    devices[0].usUsagePage = 0x01;
+    devices[0].usUsage = 0x02;
+    devices[0].dwFlags = RIDEV_REMOVE;
+    devices[1].usUsagePage = 0x01;
+    devices[1].usUsage = 0x06;
+    devices[1].dwFlags = RIDEV_REMOVE;
+    RegisterRawInputDevices(devices, 2, sizeof(devices[0]));
+}
+
+// Stops the session. Called with the lifecycle mutex held.
+void shutdownLocked(State& s) {
+    if (!s.initialized) return;
+
+    // Gate new input first, then stop the worker: nothing can enter the
+    // queue after 'running' is cleared, and anything still queued is dropped.
+    s.active.store(false, std::memory_order_release);
+    unregisterDevices();
+    {
+        std::lock_guard<std::mutex> lock(s.queueMutex);
+        s.running = false;
+        s.queue.clear();
+    }
+    s.workCv.notify_all();
+    s.idleCv.notify_all();
+    if (s.worker.joinable()) s.worker.join();
+    s.initialized = false;
+    logMessage("RawInput: shut down");
+}
+
+} // namespace
+
+// =============================================================================
+// Public API: lifecycle
+// =============================================================================
+
+void RawInput_SetSynchronous(bool enabled) {
+    state().synchronousRequested.store(enabled, std::memory_order_relaxed);
+}
+
+void RawInput_SetLogCallback(void (*fn)(const char* message)) {
+    state().logCallback.store(fn, std::memory_order_relaxed);
+}
+
+void RawInput_SetUsbIdsPath(const char* utf8Path) {
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.usbMutex);
+    s.usbIdsPath = utf8Path ? utf8Path : "";
+    s.usbIdsLoaded = false;
+    s.usbIds = UsbIdsTable();
+}
+
+HRESULT RawInput_Initialize(HWND hWnd) {
+    State& s = state();
+    if (t_onWorker) {
+        logMessage("RawInput_Initialize: called from an input callback; ignored");
+        return E_FAIL;
+    }
+    std::lock_guard<std::mutex> lifecycle(s.lifecycleMutex);
+
+    // Shut the library down at exit even if the program never calls Shutdown:
+    // a joinable std::thread alive at exit would otherwise terminate the process.
+    static std::once_flag exitHandler;
+    std::call_once(exitHandler, [] { std::atexit(RawInput_Shutdown); });
+
+    if (s.initialized) {
+        logMessage("RawInput_Initialize: already initialized, shutting down previous session");
+        shutdownLocked(s);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(s.stateMutex);
+        std::memset(key, 0, sizeof(key));
+        std::memset(s.lastkey, 0, sizeof(s.lastkey));
+        mouse_b = 0;
+        s.x = 0;
+        s.y = 0;
+        s.wheel = 0;
+        s.dx = 0;
+        s.dy = 0;
+        s.dwheel = 0;
+        s.mice.reset();
+        s.kbds.reset();
+    }
+    s.hwnd.store(hWnd, std::memory_order_relaxed);
+
+    RAWINPUTDEVICE devices[2] = {};
+    devices[0].usUsagePage = 0x01;
+    devices[0].usUsage = 0x02;                  // mouse
+    devices[0].dwFlags = RIDEV_INPUTSINK;
+    devices[0].hwndTarget = hWnd;
+    devices[1].usUsagePage = 0x01;
+    devices[1].usUsage = 0x06;                  // keyboard
+    devices[1].dwFlags = RIDEV_INPUTSINK;
+    devices[1].hwndTarget = hWnd;
+    if (!RegisterRawInputDevices(devices, 2, sizeof(devices[0]))) {
+        logMessage("RawInput_Initialize: RegisterRawInputDevices failed (error %lu)", GetLastError());
+        return E_FAIL;
+    }
+
+    enumerateDevices(s);
+    logMessage("RawInput: %d mouse device(s), %d keyboard device(s) present",
+         s.mice.size(), s.kbds.size());
+
+    const bool threaded = !s.synchronousRequested.load(std::memory_order_relaxed);
+    if (threaded) {
+        try {
+            {
+                std::lock_guard<std::mutex> lock(s.queueMutex);
+                s.queue.clear();
+                s.running = true;
+                s.busy = false;
+            }
+            s.worker = std::thread(workerMain, std::ref(s));
+        } catch (...) {
+            {
+                std::lock_guard<std::mutex> lock(s.queueMutex);
+                s.running = false;
+            }
+            unregisterDevices();
+            logMessage("RawInput_Initialize: could not start the worker thread");
+            return E_FAIL;
+        }
+    }
+    s.threaded.store(threaded, std::memory_order_release);
+    s.initialized = true;
+    s.active.store(true, std::memory_order_release);
+    logMessage("RawInput: initialized (%s)", threaded ? "worker thread" : "synchronous");
+    return S_OK;
+}
+
 void RawInput_Shutdown() {
-	if (!s_initialized.load()) return;
-
-	{
-		std::lock_guard<std::mutex> lock(inputQueueMutex);
-		inputThreadExit = true;
-	}
-	inputCV.notify_one();
-	if (inputThread.joinable()) inputThread.join();
-	s_initialized = false;
-	LOG_INFO("RawInput_Shutdown: complete");
+    State& s = state();
+    if (t_onWorker) {
+        logMessage("RawInput_Shutdown: called from an input callback; ignored");
+        return;
+    }
+    std::lock_guard<std::mutex> lifecycle(s.lifecycleMutex);
+    shutdownLocked(s);
 }
 
-// -----------------------------------------------------------------------------
-// RawInput_ProcessInput
-// Description:
-//   Processes WM_INPUT messages and updates internal key and mouse state.
-// -----------------------------------------------------------------------------
-//LRESULT RawInput_ProcessInput(HWND hWnd, WPARAM wParam, LPARAM lParam)
-static void RawInput_ProcessInternal(const RAWINPUT& input)
-{
-	if (input.header.dwType == RIM_TYPEKEYBOARD) {
-		const auto& kbd = input.data.keyboard;
-		UINT virtualKey = kbd.VKey;
-		UINT scanCode = kbd.MakeCode;
-		UINT flags = kbd.Flags;
-
-		if (virtualKey == 255) return;
-
-		if (virtualKey == VK_SHIFT)
-			virtualKey = MapVirtualKey(scanCode, MAPVK_VSC_TO_VK_EX);
-		else if (virtualKey == VK_NUMLOCK)
-			scanCode |= 0x100;
-
-		// e0 and e1 are escape sequences used for certain special keys, such as PRINT and PAUSE/BREAK.
-		// see http://www.win.tue.nl/~aeb/linux/kbd/scancodes-1.html
-		const bool isE0 = (flags & RI_KEY_E0);
-		const bool isE1 = (flags & RI_KEY_E1);
-
-		if (isE1 && virtualKey == VK_PAUSE)
-			scanCode = 0x45;
-		else if (isE1)
-			scanCode = MapVirtualKey(virtualKey, MAPVK_VK_TO_VSC);
-
-		switch (virtualKey) {
-		case VK_CONTROL: virtualKey = isE0 ? VK_RCONTROL : VK_LCONTROL; break;
-		case VK_MENU: virtualKey = isE0 ? VK_RMENU : VK_LMENU; break;
-		case VK_RETURN: if (isE0) virtualKey = VK_SEPARATOR; break;
-		case VK_INSERT: if (!isE0) virtualKey = VK_NUMPAD0; break;
-		case VK_DELETE: if (!isE0) virtualKey = VK_DECIMAL; break;
-		case VK_HOME: if (!isE0) virtualKey = VK_NUMPAD7; break;
-		case VK_END: if (!isE0) virtualKey = VK_NUMPAD1; break;
-		case VK_PRIOR: if (!isE0) virtualKey = VK_NUMPAD9; break;
-		case VK_NEXT: if (!isE0) virtualKey = VK_NUMPAD3; break;
-		case VK_LEFT: if (!isE0) virtualKey = VK_NUMPAD4; break;
-		case VK_RIGHT: if (!isE0) virtualKey = VK_NUMPAD6; break;
-		case VK_UP: if (!isE0) virtualKey = VK_NUMPAD8; break;
-		case VK_DOWN: if (!isE0) virtualKey = VK_NUMPAD2; break;
-		case VK_CLEAR: if (!isE0) virtualKey = VK_NUMPAD5; break;
-		}
-
-		if (kbd.Flags & RI_KEY_BREAK) {
-			key[virtualKey] = 0;
-			lastkey[virtualKey] = 0;
-		}
-		else {
-			key[virtualKey] = 1;
-			lastkey[virtualKey] = (lastkey[virtualKey] + 1) % 0xFFFFFFFF;
-			if (lastkey[virtualKey] == 0) lastkey[virtualKey] = 1;
-		}
-
-		// per-device state (multi-keyboard): same fixed-up VK, so a device
-		// table always agrees with the merged key[] for the same event
-		{
-			std::lock_guard<std::mutex> lock(g_kbdsMutex);
-			int slot = ri_kbd_slot(input.header.hDevice);
-			if (slot >= 0)
-			{
-				g_kbds[slot].seen = 1;
-				g_kbds[slot].key[virtualKey & 0xff] = (kbd.Flags & RI_KEY_BREAK) ? 0 : 1;
-			}
-		}
-
-		if (g_keyCallback) {
-			int mods = GetModifierFlags();
-			int action = (kbd.Flags & RI_KEY_BREAK) ? 0 : 1;
-			g_keyCallback((int)virtualKey, (int)scanCode, action, mods);
-		}
-	}
-	else if (input.header.dwType == RIM_TYPEMOUSE)
-	{
-		int mods = GetModifierFlags();
-
-		//
-		// Explicitly accumulate all WM_INPUT deltas per frame.
-		m_mouseStateRaw.dx += input.data.mouse.lLastX;
-		m_mouseStateRaw.dy += input.data.mouse.lLastY;
-
-		// accumulated absolute position advances by THIS message's delta
-		// (accumulating dx here compounded earlier deltas quadratically)
-		m_mouseStateRaw.x += input.data.mouse.lLastX;
-		m_mouseStateRaw.y += input.data.mouse.lLastY;
-
-		// per-device accumulation (multi-mouse); injected input (NULL
-		// device) only lands in the merged state above
-		{
-			std::lock_guard<std::mutex> lock(g_miceMutex);
-			int slot = ri_mouse_slot(input.header.hDevice);
-			if (slot >= 0)
-			{
-				RI_MOUSE_DEV& m = g_mice[slot];
-				m.seen = 1;
-				m.dx += input.data.mouse.lLastX;
-				m.dy += input.data.mouse.lLastY;
-
-				USHORT bf = input.data.mouse.usButtonFlags;
-				if (bf & RI_MOUSE_LEFT_BUTTON_DOWN)   bset(m.buttons, 0x01);
-				if (bf & RI_MOUSE_LEFT_BUTTON_UP)     bclr(m.buttons, 0x01);
-				if (bf & RI_MOUSE_RIGHT_BUTTON_DOWN)  bset(m.buttons, 0x02);
-				if (bf & RI_MOUSE_RIGHT_BUTTON_UP)    bclr(m.buttons, 0x02);
-				if (bf & RI_MOUSE_MIDDLE_BUTTON_DOWN) bset(m.buttons, 0x04);
-				if (bf & RI_MOUSE_MIDDLE_BUTTON_UP)   bclr(m.buttons, 0x04);
-				if (bf & RI_MOUSE_WHEEL)              m.dwheel += (SHORT)input.data.mouse.usButtonData;
-			}
-		}
-
-		if (g_cursorPositionCallback)
-			g_cursorPositionCallback((double)m_mouseStateRaw.x, (double)m_mouseStateRaw.y);
-
-		// usButtonFlags is a bitmask -- multiple flags can be set in one message.
-		// Use if-chains instead of switch to handle simultaneous button events.
-		USHORT btnFlags = input.data.mouse.usButtonFlags;
-
-		if (btnFlags & RI_MOUSE_LEFT_BUTTON_DOWN) {
-			m_mouseStateRaw.left = DOWN;
-			if (g_mouseButtonCallback) g_mouseButtonCallback(0, 1, mods);
-		}
-		if (btnFlags & RI_MOUSE_LEFT_BUTTON_UP) {
-			m_mouseStateRaw.left = UP;
-			if (g_mouseButtonCallback) g_mouseButtonCallback(0, 0, mods);
-		}
-
-		if (btnFlags & RI_MOUSE_RIGHT_BUTTON_DOWN) {
-			m_mouseStateRaw.right = DOWN;
-			if (g_mouseButtonCallback) g_mouseButtonCallback(1, 1, mods);
-		}
-		if (btnFlags & RI_MOUSE_RIGHT_BUTTON_UP) {
-			m_mouseStateRaw.right = UP;
-			if (g_mouseButtonCallback) g_mouseButtonCallback(1, 0, mods);
-		}
-
-		if (btnFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN) {
-			m_mouseStateRaw.middle = DOWN;
-			if (g_mouseButtonCallback) g_mouseButtonCallback(2, 1, mods);
-		}
-		if (btnFlags & RI_MOUSE_MIDDLE_BUTTON_UP) {
-			m_mouseStateRaw.middle = UP;
-			if (g_mouseButtonCallback) g_mouseButtonCallback(2, 0, mods);
-		}
-
-		if (btnFlags & RI_MOUSE_WHEEL) {
-			m_mouseStateRaw.dwheel += input.data.mouse.usButtonData;
-		}
-
-		// Allegro Mouse button support.
-		if (m_mouseStateRaw.left)   bset(mouse_b, 0x01); else  bclr(mouse_b, 0x01);
-		if (m_mouseStateRaw.right)  bset(mouse_b, 0x02); else  bclr(mouse_b, 0x02);
-		if (m_mouseStateRaw.middle) bset(mouse_b, 0x04); else  bclr(mouse_b, 0x04);
-	}
+LRESULT RawInput_ProcessInput(HWND hWnd, WPARAM wParam, LPARAM lParam) {
+    State& s = state();
+    if (s.active.load(std::memory_order_acquire) && !s.paused.load(std::memory_order_relaxed)) {
+        RAWINPUT input = {};
+        UINT size = sizeof(input);
+        const UINT got = GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT,
+                                         &input, &size, sizeof(RAWINPUTHEADER));
+        // The call returns the bytes copied (less than sizeof(RAWINPUT) for a
+        // keyboard record) or (UINT)-1 on failure, including a record too
+        // large for the buffer. A failed record is dropped.
+        if (got != (UINT)-1 && got >= sizeof(RAWINPUTHEADER))
+            submit(s, input);
+    }
+    // Raw Input requires the default procedure to run for its cleanup.
+    return DefWindowProc(hWnd, WM_INPUT, wParam, lParam);
 }
 
-// -----------------------------------------------------------------------------
-// SetMouseButtonCallback
-// Description:
-//   Registers a callback function for mouse button events.
-// -----------------------------------------------------------------------------
+void RawInput_Inject(const RAWINPUT& input) {
+    State& s = state();
+    if (s.active.load(std::memory_order_acquire) && !s.paused.load(std::memory_order_relaxed))
+        submit(s, input);
+}
+
+void RawInput_Drain() {
+    State& s = state();
+    // A callback runs on the worker; waiting for the worker from there would
+    // wait for itself.
+    if (t_onWorker) return;
+    std::unique_lock<std::mutex> lock(s.queueMutex);
+    // Without a running worker there is nothing to wait for (synchronous
+    // mode, no session, or a session that has shut down).
+    s.idleCv.wait(lock, [&s] { return !s.running || (s.queue.empty() && !s.busy); });
+}
+
+// =============================================================================
+// Public API: pause, settings, callbacks
+// =============================================================================
+
+void RawInput_SetPaused(bool paused) {
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.stateMutex);
+    // The flag changes with the state mutex held, and every record checks it
+    // under that mutex before it touches any state. A record that was already
+    // queued when this ran therefore cannot set a key after the clear below.
+    const bool wasPaused = s.paused.exchange(paused);
+    if (!paused || wasPaused) return;
+
+    clearInputState(s);
+
+    // Records still queued are discarded unprocessed. (State mutex, then
+    // queue mutex: the order documented at the top of the file.)
+    std::lock_guard<std::mutex> queueLock(s.queueMutex);
+    s.queue.clear();
+    if (!s.busy) s.idleCv.notify_all();
+}
+
+void set_mouse_mickey_scale(float scale) {
+    state().mouseScale.store(scale, std::memory_order_relaxed);
+}
+
+void SetKeyCallback(KeyCallback callback) {
+    state().keyCallback.store(callback, std::memory_order_relaxed);
+}
+
 void SetMouseButtonCallback(MouseButtonCallback callback) {
-	g_mouseButtonCallback = callback;
+    state().mouseButtonCallback.store(callback, std::memory_order_relaxed);
 }
 
-// -----------------------------------------------------------------------------
-// SetCursorPositionCallback
-// Description:
-//   Registers a callback function for mouse cursor position changes.
-// -----------------------------------------------------------------------------
 void SetCursorPositionCallback(CursorPositionCallback callback) {
-	g_cursorPositionCallback = callback;
+    state().cursorCallback.store(callback, std::memory_order_relaxed);
 }
 
-// -----------------------------------------------------------------------------
-// test_clr
-// Description:
-//   Clears internal input state buffers.
-// -----------------------------------------------------------------------------
-void test_clr()
-{
-	SecureZeroMemory(key, sizeof(key));
-	SecureZeroMemory(lastkey, sizeof(lastkey));
+// Returns a bitmask of the modifier keys held right now, system-wide.
+int GetModifierFlags() {
+    int mods = 0;
+    if (GetAsyncKeyState(VK_SHIFT) & 0x8000)
+        mods |= RI_MOD_SHIFT;
+    if (GetAsyncKeyState(VK_CONTROL) & 0x8000)
+        mods |= RI_MOD_CONTROL;
+    if (GetAsyncKeyState(VK_MENU) & 0x8000)
+        mods |= RI_MOD_ALT;
+    if ((GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000))
+        mods |= RI_MOD_SUPER;
+    return mods;
 }
 
-// Function to get the window size
-// -----------------------------------------------------------------------------
-// getWindowSize
-// Description:
-//   Retrieves the current size of the client area of the window.
-// -----------------------------------------------------------------------------
-void getWindowSize(int* width, int* height) {
-	RECT rect;
-	GetClientRect(windowHandle, &rect);
-	*width = rect.right - rect.left;
-	*height = rect.bottom - rect.top;
+void test_clr() {
+    State& s = state();
+    std::lock_guard<std::mutex> lock(s.stateMutex);
+    std::memset(key, 0, sizeof(key));
+    std::memset(s.lastkey, 0, sizeof(s.lastkey));
 }
 
-// -----------------------------------------------------------------------------
-// get_mouse_win
-// Description:
-//   Retrieves the current mouse position in window (client) coordinates.
-// -----------------------------------------------------------------------------
-void get_mouse_win(int* mickeyx, int* mickeyy)
-{
-	POINT cursor_pos;
-	GetCursorPos(&cursor_pos);
-	ScreenToClient(windowHandle, (LPPOINT)&cursor_pos);
-	*mickeyx = cursor_pos.x;
-	*mickeyy = cursor_pos.y;
+// =============================================================================
+// Public API: multiple mice
+// =============================================================================
+
+int RawInput_GetMouseCount() {
+    return state().mice.size();
 }
 
-// Your updated function
-// -----------------------------------------------------------------------------
-// get_mouse_mickeys
-// Description:
-//   Retrieves and resets relative mouse movement, scaled by the mouse mickey scale.
-// -----------------------------------------------------------------------------
-void get_mouse_mickeys(int* mickeyx, int* mickeyy)
-{
-	int temp_x = m_mouseStateRaw.dx;
-	int temp_y = m_mouseStateRaw.dy;
-	m_mouseStateRaw.dx = 0;
-	m_mouseStateRaw.dy = 0;
-	*mickeyx = static_cast<int>(temp_x * g_mouseScale);
-	*mickeyy = static_cast<int>(temp_y * g_mouseScale);
+const char* RawInput_GetMouseName(int index) {
+    const DeviceTable<MouseDev, RI_MAX_MICE>& mice = state().mice;
+    if (index < 0 || index >= mice.size()) return "NONE";
+    return mice.devs[index].name.c_str();
 }
 
-// -----------------------------------------------------------------------------
-// Multi-mouse accessors
-// -----------------------------------------------------------------------------
-int RawInput_GetMouseCount()
-{
-	std::lock_guard<std::mutex> lock(g_miceMutex);
-	return g_numMice;
-}
-
-const char* RawInput_GetMouseName(int index)
-{
-	// name[] is written once at registration and never changes; safe to
-	// return the pointer without holding the lock afterwards
-	std::lock_guard<std::mutex> lock(g_miceMutex);
-	if (index < 0 || index >= g_numMice) return "NONE";
-	return g_mice[index].name;
-}
-
-// Per-device relative motion, read-and-reset, mickey-scaled.
+// Per-device relative motion, read and reset, mickey-scaled.
 // index = -1 reads the merged stream (identical to get_mouse_mickeys).
-void get_mouse_mickeys_ex(int index, int* mickeyx, int* mickeyy)
-{
-	if (index < 0)
-	{
-		get_mouse_mickeys(mickeyx, mickeyy);
-		return;
-	}
+void get_mouse_mickeys_ex(int index, int* mickeyx, int* mickeyy) {
+    if (index < 0) {
+        get_mouse_mickeys(mickeyx, mickeyy);
+        return;
+    }
 
-	std::lock_guard<std::mutex> lock(g_miceMutex);
-	if (index >= g_numMice)
-	{
-		*mickeyx = *mickeyy = 0;
-		return;
-	}
-	long tx = g_mice[index].dx;
-	long ty = g_mice[index].dy;
-	g_mice[index].dx = 0;
-	g_mice[index].dy = 0;
-	*mickeyx = static_cast<int>(tx * g_mouseScale);
-	*mickeyy = static_cast<int>(ty * g_mouseScale);
+    State& s = state();
+    if (index >= s.mice.size()) {
+        *mickeyx = *mickeyy = 0;
+        return;
+    }
+    MouseDev& dev = s.mice.devs[index];
+    const long movedX = dev.dx.exchange(0, std::memory_order_relaxed);
+    const long movedY = dev.dy.exchange(0, std::memory_order_relaxed);
+    const float scale = s.mouseScale.load(std::memory_order_relaxed);
+    *mickeyx = static_cast<int>(movedX * scale);
+    *mickeyy = static_cast<int>(movedY * scale);
 }
 
-int RawInput_GetMouseButtons(int index)
-{
-	if (index < 0) return mouse_b;
-
-	std::lock_guard<std::mutex> lock(g_miceMutex);
-	if (index >= g_numMice) return 0;
-	return g_mice[index].buttons;
+int RawInput_GetMouseButtons(int index) {
+    if (index < 0) return mouse_b;
+    const DeviceTable<MouseDev, RI_MAX_MICE>& mice = state().mice;
+    if (index >= mice.size()) return 0;
+    return mice.devs[index].buttons.load(std::memory_order_relaxed);
 }
 
-// 1 once the device has actually produced input. Lets the UI distinguish
-// real mice from phantom mouse collections that composite keyboards expose
-// (which enumerate but never move).
-int RawInput_MouseSeenInput(int index)
-{
-	std::lock_guard<std::mutex> lock(g_miceMutex);
-	if (index < 0 || index >= g_numMice) return 0;
-	return g_mice[index].seen;
+// 1 once the device has actually produced input. Lets a UI tell real mice
+// from phantom mouse collections that composite keyboards expose (which
+// enumerate but never move).
+int RawInput_MouseSeenInput(int index) {
+    const DeviceTable<MouseDev, RI_MAX_MICE>& mice = state().mice;
+    if (index < 0 || index >= mice.size()) return 0;
+    return mice.devs[index].seen.load(std::memory_order_relaxed);
 }
 
-// Full raw device path -- the stable identity used to persist assignments.
-// Written once at registration; safe to hand out the pointer.
-const char* RawInput_GetMousePath(int index)
-{
-	std::lock_guard<std::mutex> lock(g_miceMutex);
-	if (index < 0 || index >= g_numMice) return "";
-	return g_mice[index].path;
+// The sanitized device path - the stable identity used to persist assignments.
+const char* RawInput_GetMousePath(int index) {
+    const DeviceTable<MouseDev, RI_MAX_MICE>& mice = state().mice;
+    if (index < 0 || index >= mice.size()) return "";
+    return mice.devs[index].path.c_str();
 }
 
-// Look up a device by its persisted path. Returns the CURRENT index (which
-// may differ from the index at the time the assignment was saved -- Windows
-// does not guarantee stable enumeration order), or -1 if the device is not
-// attached right now.
-int RawInput_FindMouseByPath(const char* path)
-{
-	if (!path || !path[0]) return -1;
-
-	std::lock_guard<std::mutex> lock(g_miceMutex);
-	for (int i = 0; i < g_numMice; i++)
-		if (strcmp(g_mice[i].path, path) == 0) return i;
-	return -1;
+// Looks a device up by its persisted path. Returns the CURRENT index (which
+// may differ from the index when the assignment was saved - Windows does not
+// guarantee a stable enumeration order), or -1 if the device is not attached.
+int RawInput_FindMouseByPath(const char* path) {
+    if (!path || !path[0]) return -1;
+    const DeviceTable<MouseDev, RI_MAX_MICE>& mice = state().mice;
+    const int n = mice.size();
+    for (int i = 0; i < n; i++)
+        if (mice.devs[i].path == path) return i;
+    return -1;
 }
 
-// -----------------------------------------------------------------------------
-// Multi-keyboard accessors (twins of the mouse set above)
-// -----------------------------------------------------------------------------
-int RawInput_GetKeyboardCount()
-{
-	std::lock_guard<std::mutex> lock(g_kbdsMutex);
-	return g_numKbds;
+// =============================================================================
+// Public API: multiple keyboards (twins of the mouse set above)
+// =============================================================================
+
+int RawInput_GetKeyboardCount() {
+    return state().kbds.size();
 }
 
-const char* RawInput_GetKeyboardName(int index)
-{
-	std::lock_guard<std::mutex> lock(g_kbdsMutex);
-	if (index < 0 || index >= g_numKbds) return "NONE";
-	return g_kbds[index].name;
+const char* RawInput_GetKeyboardName(int index) {
+    const DeviceTable<KbdDev, RI_MAX_KBDS>& kbds = state().kbds;
+    if (index < 0 || index >= kbds.size()) return "NONE";
+    return kbds.devs[index].name.c_str();
 }
 
-const char* RawInput_GetKeyboardPath(int index)
-{
-	std::lock_guard<std::mutex> lock(g_kbdsMutex);
-	if (index < 0 || index >= g_numKbds) return "";
-	return g_kbds[index].path;
+const char* RawInput_GetKeyboardPath(int index) {
+    const DeviceTable<KbdDev, RI_MAX_KBDS>& kbds = state().kbds;
+    if (index < 0 || index >= kbds.size()) return "";
+    return kbds.devs[index].path.c_str();
 }
 
-int RawInput_FindKeyboardByPath(const char* path)
-{
-	if (!path || !path[0]) return -1;
-
-	std::lock_guard<std::mutex> lock(g_kbdsMutex);
-	for (int i = 0; i < g_numKbds; i++)
-		if (strcmp(g_kbds[i].path, path) == 0) return i;
-	return -1;
+int RawInput_FindKeyboardByPath(const char* path) {
+    if (!path || !path[0]) return -1;
+    const DeviceTable<KbdDev, RI_MAX_KBDS>& kbds = state().kbds;
+    const int n = kbds.size();
+    for (int i = 0; i < n; i++)
+        if (kbds.devs[i].path == path) return i;
+    return -1;
 }
 
-int RawInput_KeyboardSeenInput(int index)
-{
-	std::lock_guard<std::mutex> lock(g_kbdsMutex);
-	if (index < 0 || index >= g_numKbds) return 0;
-	return g_kbds[index].seen;
+int RawInput_KeyboardSeenInput(int index) {
+    const DeviceTable<KbdDev, RI_MAX_KBDS>& kbds = state().kbds;
+    if (index < 0 || index >= kbds.size()) return 0;
+    return kbds.devs[index].seen.load(std::memory_order_relaxed);
 }
 
-// Key state on a specific keyboard (VK-indexed, same fixups as the merged
-// key[]). index = -1 reads the merged state. Lock-free read of a single
-// byte written by the worker thread -- same policy as the merged key[].
-int RawInput_IsKeyDownEx(int index, int vk)
-{
-	if (index < 0) return key[vk & 0xff];
-	if (index >= g_numKbds) return 0;
-	return g_kbds[index].key[vk & 0xff];
+// Key state on a specific keyboard (VK-indexed, same fix-ups as the merged
+// key[]). index = -1 reads the merged state.
+int RawInput_IsKeyDownEx(int index, int vk) {
+    if (index < 0) return key[vk & 0xff];
+    const DeviceTable<KbdDev, RI_MAX_KBDS>& kbds = state().kbds;
+    if (index >= kbds.size()) return 0;
+    return kbds.devs[index].keys[vk & 0xff];
 }
-//keyboard state checks
-// -----------------------------------------------------------------------------
-// isKeyHeld
-// Description:
-//   Returns non-zero if the given key has been pressed (held count).
-// -----------------------------------------------------------------------------
-int isKeyHeld(int vkCode) { return lastkey[vkCode]; }
-// -----------------------------------------------------------------------------
-// IsKeyDown
-// Description:
-//   Returns true if the specified key is currently pressed.
-// -----------------------------------------------------------------------------
-bool IsKeyDown(int vkCode) { return key[vkCode & 0xff] ? true : false; }
-// -----------------------------------------------------------------------------
-// IsKeyUp
-// Description:
-//   Returns true if the specified key is currently released.
-// -----------------------------------------------------------------------------
-bool IsKeyUp(int vkCode) { return key[vkCode & 0xff] ? false : true; }
 
-//summed mouse state checks/sets;
-//use as convenience, ie. keeping track of movements without needing to maintain separate data set
-//naming is left to C style for compatibility
+// =============================================================================
+// Public API: keyboard state
+// =============================================================================
 
-// -----------------------------------------------------------------------------
-// GetMouseX
-// Description:
-//   Returns the absolute X position of the mouse.
-// -----------------------------------------------------------------------------
-int32_t GetMouseX() { return m_mouseStateRaw.x; }
-// -----------------------------------------------------------------------------
-// GetMouseY
-// Description:
-//   Returns the absolute Y position of the mouse.
-// -----------------------------------------------------------------------------
-int32_t GetMouseY() { return m_mouseStateRaw.y; }
-// -----------------------------------------------------------------------------
-// GetMouseWheel
-// Description:
-//   Returns the absolute scroll wheel value.
-// -----------------------------------------------------------------------------
-int32_t GetMouseWheel() { return m_mouseStateRaw.wheel; }
-// -----------------------------------------------------------------------------
-// SetMouseX
-// Description:
-//   Sets the internal X position of the mouse.
-// -----------------------------------------------------------------------------
-void SetMouseX(int32_t x) { m_mouseStateRaw.x = x; }
-// -----------------------------------------------------------------------------
-// SetMouseY
-// Description:
-//   Sets the internal Y position of the mouse.
-// -----------------------------------------------------------------------------
-void SetMouseY(int32_t y) { m_mouseStateRaw.y = y; }
-// -----------------------------------------------------------------------------
-// SetMouseWheel
-// Description:
-//   Sets the internal scroll wheel value.
-// -----------------------------------------------------------------------------
-void SetMouseWheel(int32_t wheel) { m_mouseStateRaw.wheel = wheel; }
+int isKeyHeld(int vkCode) { return static_cast<int>(state().lastkey[vkCode & 0xff]); }
 
-//relative mouse state changes
-// -----------------------------------------------------------------------------
-// GetMouseXChange
-// Description:
-//   Returns the change in mouse X position since last reset.
-// -----------------------------------------------------------------------------
-int32_t GetMouseXChange() { return m_mouseStateRaw.dx; }
-// -----------------------------------------------------------------------------
-// GetMouseYChange
-// Description:
-//   Returns the change in mouse Y position since last reset.
-// -----------------------------------------------------------------------------
-int32_t GetMouseYChange() { return m_mouseStateRaw.dy; }
-// -----------------------------------------------------------------------------
-// GetMouseWheelChange
-// Description:
-//   Returns the change in scroll wheel value since last reset.
-// -----------------------------------------------------------------------------
-int32_t GetMouseWheelChange() { return m_mouseStateRaw.dwheel; }
+bool IsKeyDown(int vkCode) { return key[vkCode & 0xff] != 0; }
 
-//mouse button state checks
-// -----------------------------------------------------------------------------
-// IsMouseLButtonDown
-// Description:
-//   Returns true if the left mouse button is currently down.
-// -----------------------------------------------------------------------------
-bool IsMouseLButtonDown() { return (m_mouseStateRaw.left == DOWN) ? TRUE : FALSE; }
-// -----------------------------------------------------------------------------
-// IsMouseLButtonUp
-// Description:
-//   Returns true if the left mouse button is currently up.
-// -----------------------------------------------------------------------------
-bool IsMouseLButtonUp() { return (m_mouseStateRaw.left == UP) ? TRUE : FALSE; }
-// -----------------------------------------------------------------------------
-// IsMouseRButtonDown
-// Description:
-//   Returns true if the right mouse button is currently down.
-// -----------------------------------------------------------------------------
-bool IsMouseRButtonDown() { return (m_mouseStateRaw.right == DOWN) ? TRUE : FALSE; }
-// -----------------------------------------------------------------------------
-// IsMouseRButtonUp
-// Description:
-//   Returns true if the right mouse button is currently up.
-// -----------------------------------------------------------------------------
-bool IsMouseRButtonUp() { return (m_mouseStateRaw.right == UP) ? TRUE : FALSE; }
-// -----------------------------------------------------------------------------
-// IsMouseMButtonDown
-// Description:
-//   Returns true if the middle mouse button is currently down.
-// -----------------------------------------------------------------------------
-bool IsMouseMButtonDown() { return (m_mouseStateRaw.middle == DOWN) ? TRUE : FALSE; }
-// -----------------------------------------------------------------------------
-// IsMouseMButtonUp
-// Description:
-//   Returns true if the middle mouse button is currently up.
-// -----------------------------------------------------------------------------
-bool IsMouseMButtonUp() { return (m_mouseStateRaw.middle == UP) ? TRUE : FALSE; }
+bool IsKeyUp(int vkCode) { return key[vkCode & 0xff] == 0; }
+
+// =============================================================================
+// Public API: merged mouse state
+// =============================================================================
+
+// The actual cursor position in client coordinates; independent of the raw
+// input accumulation.
+void get_mouse_win(int* mickeyx, int* mickeyy) {
+    POINT cursor = {};
+    GetCursorPos(&cursor);
+    ScreenToClient(state().hwnd.load(std::memory_order_relaxed), &cursor);
+    *mickeyx = cursor.x;
+    *mickeyy = cursor.y;
+}
+
+// Relative motion since the last call, scaled; resets it. exchange(0) takes
+// the accumulated value and zeroes it in one step, so motion that arrives
+// meanwhile is kept for the next read.
+void get_mouse_mickeys(int* mickeyx, int* mickeyy) {
+    State& s = state();
+    const long movedX = s.dx.exchange(0, std::memory_order_relaxed);
+    const long movedY = s.dy.exchange(0, std::memory_order_relaxed);
+    const float scale = s.mouseScale.load(std::memory_order_relaxed);
+    *mickeyx = static_cast<int>(movedX * scale);
+    *mickeyy = static_cast<int>(movedY * scale);
+}
+
+int32_t GetMouseX() { return state().x.load(std::memory_order_relaxed); }
+int32_t GetMouseY() { return state().y.load(std::memory_order_relaxed); }
+int32_t GetMouseWheel() { return state().wheel.load(std::memory_order_relaxed); }
+void SetMouseX(int32_t x) { state().x.store(x, std::memory_order_relaxed); }
+void SetMouseY(int32_t y) { state().y.store(y, std::memory_order_relaxed); }
+void SetMouseWheel(int32_t wheel) { state().wheel.store(wheel, std::memory_order_relaxed); }
+
+int32_t GetMouseXChange() { return state().dx.load(std::memory_order_relaxed); }
+int32_t GetMouseYChange() { return state().dy.load(std::memory_order_relaxed); }
+int32_t GetMouseWheelChange() { return state().dwheel.load(std::memory_order_relaxed); }
+
+bool IsMouseLButtonDown() { return (mouse_b & 0x01) != 0; }
+bool IsMouseLButtonUp() { return (mouse_b & 0x01) == 0; }
+bool IsMouseRButtonDown() { return (mouse_b & 0x02) != 0; }
+bool IsMouseRButtonUp() { return (mouse_b & 0x02) == 0; }
+bool IsMouseMButtonDown() { return (mouse_b & 0x04) != 0; }
+bool IsMouseMButtonUp() { return (mouse_b & 0x04) == 0; }

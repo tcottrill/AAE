@@ -17,10 +17,8 @@
 #include "win32/win32_private.h"   // win_get_window
 #endif  // win_get_window; no longer pulled in via aae_mame_driver.h
 
-//#define STB_IMAGE_IMPLEMENTATION
-//#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "stb_image.h"
-#include "stb_image_write.h" // https://github.com/nothings/stb
+#include "png_loader.h"
+#include "image_flip.h"
 
 rtex_t error_tex[2];
 rtex_t pause_tex[2];
@@ -114,17 +112,17 @@ rtex_t load_texture(const char* filename,
 	unsigned char* image_data = nullptr;
 	unsigned char* raw_data = nullptr;
 
-	stbi_set_flip_vertically_on_load(1);
+	image_set_flip_vertically_on_load(1);
 
 	// load from FS or ZIP
 	if (!archname) {
-		image_data = stbi_load(filename, &width, &height, &comp, numcomponents);
+		image_data = png_loader::load(filename, &width, &height, &comp, numcomponents);
 	}
 	else {
 		raw_data = load_zip_file(archname, filename);
 		if (raw_data) {
 			size_t size = get_last_zip_file_size();
-			image_data = stbi_load_from_memory(raw_data, (int)size, &width, &height, &comp, numcomponents);
+			image_data = png_loader::load_from_memory(raw_data, (int)size, &width, &height, &comp, numcomponents);
 		}
 	}
 
@@ -207,7 +205,7 @@ rtex_t load_texture(const char* filename,
 	}
 
 	// cleanup
-	stbi_image_free(image_data);
+	png_loader::image_free(image_data);
 	if (raw_data) free(raw_data);
 
 	// Track for bulk-deletion
@@ -226,7 +224,7 @@ rtex_t load_texture(const char* filename,
 //  are fetched differs:
 //
 //    snapshot_write_rgba8_png()  - snap/ creation, the timestamped filename,
-//                                  stbi_write_png and the log line. Written
+//                                  png_loader::write_png and the log line. Written
 //                                  ONCE, here; the Vulkan swapchain readback
 //                                  (aae_video_vk/snapshot_vk.cpp) calls it too.
 //    glchain_snapshot()          - the GL pixel source. Behavior unchanged.
@@ -279,9 +277,14 @@ bool snapshot_write_rgba8_png(const unsigned char* rgba, int width, int height)
 		std::filesystem::path("snap")
 		/ (std::string(gameName) + "_" + oss.str() + ".png");
 
-	stbi_write_png(outPath.string().c_str(),
-		width, height, 4,
-		rgba, width * 4);
+	// Pass the path object itself so a non-ASCII install path still works.
+	if (!png_loader::write_png(outPath, width, height, 4, rgba, (size_t)width * 4))
+	{
+		const char* why = png_loader::failure_reason();
+		LOG_ERROR("snapshot - could not save %s: %s",
+			outPath.string().c_str(), why ? why : "unknown error");
+		return false;
+	}
 
 	LOG_INFO("snapshot saved: %s", outPath.string().c_str());
 	return true;
@@ -418,7 +421,7 @@ int make_single_bitmap(rtex_t* texture, const char* filename, const char* archna
 				LOG_INFO("Loading bitmap: '%s' from external folder: %s", filename, fullFilePath.string().c_str());
 				std::string fullPathStr = fullFilePath.string();
 				// Pass full path as filename and nullptr as archname
-				// to bypass ZIP reader and use stbi_load directly.
+				// to bypass ZIP reader and use png_loader::load directly.
 				*texture = load_texture(fullPathStr.c_str(), 0, 4, 1);
 
 				if (*texture != 0)
@@ -459,7 +462,7 @@ int make_single_bitmap(rtex_t* texture, const char* filename, const char* archna
 			LOG_INFO("Archive load failed. Falling back to direct file: %s", fullFilePath.string().c_str());
 
 			// Pass the full path as filename and 0 (nullptr) as archname
-			// to force load_texture to bypass the ZIP reader and use stbi_load.
+			// to force load_texture to bypass the ZIP reader and use png_loader::load.
 			std::string fullPathStr = fullFilePath.string();
 			*texture = load_texture(fullPathStr.c_str(), 0, 4, 1);
 

@@ -87,8 +87,8 @@ void allegro_message(const char* title, const char* message);
 #include <path_helper.h>
 
 // Regression guard: this file must never see OpenGL headers. If this fires,
-// a render header re-leaked glew.h — fix the header, not this guard.
-#ifdef __glew_h__
+// a render header re-leaked aae_gl.h — fix the header, not this guard.
+#ifdef AAE_GL_H_
 #error "OpenGL headers leaked into a non-render translation unit"
 #endif
 
@@ -688,7 +688,9 @@ void gameparse(int argc, char* argv[])
 		if (drv->game_samples)
 		{
 			const char** samples = drv->game_samples;
-			for (int i = 0; samples[i] && std::strcmp(samples[i], "NULL") != 0; ++i)
+			// samples[0] is the archive name, not a sample (load_samples_batch
+			// starts at 1 too).
+			for (int i = 1; samples[0] && samples[i] && std::strcmp(samples[i], "NULL") != 0; ++i)
 			{
 				logOutput = samples[i];
 				retval = verify_sample(samples, i);

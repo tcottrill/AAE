@@ -54,6 +54,9 @@ public:
 	// Submit a filled buffer to the output device. If the device is backed up
 	// (ring buffer full), the backend may drop the frame and return true.
 	virtual bool Submit(uint8_t* buffer, uint32_t bytes) = 0;
+	// Discard stream audio already submitted but not yet played (for a modal
+	// pause or a reset, so stale sound is not heard afterwards).
+	virtual void FlushStream() = 0;
 
 	// Master output gain, linear 0..1. SetMasterVolume(curve_applied_value).
 	virtual void  SetMasterVolume(float linear) = 0;

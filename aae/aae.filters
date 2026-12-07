@@ -51,22 +51,13 @@
     <ClInclude Include="json.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="system\3rdparty\stb_image.h">
-      <Filter>Source Files\system\3rdparty</Filter>
+    <ClInclude Include="system\graphics\aae_gl.h">
+      <Filter>Source Files\system\graphics</Filter>
     </ClInclude>
-    <ClInclude Include="system\3rdparty\stb_image_write.h">
-      <Filter>Source Files\system\3rdparty</Filter>
-    </ClInclude>
-    <ClInclude Include="system\3rdparty\wglew.h">
-      <Filter>Source Files\system\3rdparty</Filter>
-    </ClInclude>
-    <ClInclude Include="system\3rdparty\glew.h">
-      <Filter>Source Files\system\3rdparty</Filter>
+    <ClInclude Include="system\graphics\aae_wgl.h">
+      <Filter>Source Files\system\graphics</Filter>
     </ClInclude>
     <ClInclude Include="system\3rdparty\json.hpp">
-      <Filter>Source Files\system\3rdparty</Filter>
-    </ClInclude>
-    <ClInclude Include="system\3rdparty\miniz.h">
       <Filter>Source Files\system\3rdparty</Filter>
     </ClInclude>
     <ClInclude Include="system\system\path_helper.h">
@@ -149,11 +140,11 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="system\3rdparty\glew.c">
-      <Filter>Source Files\system\3rdparty</Filter>
+    <ClCompile Include="system\graphics\aae_gl.c">
+      <Filter>Source Files\system\graphics</Filter>
     </ClCompile>
-    <ClCompile Include="system\3rdparty\miniz.c">
-      <Filter>Source Files\system\3rdparty</Filter>
+    <ClCompile Include="system\graphics\aae_wgl.c">
+      <Filter>Source Files\system\graphics</Filter>
     </ClCompile>
     <ClCompile Include="system\system\path_helper.cpp">
       <Filter>Source Files\system\system</Filter>

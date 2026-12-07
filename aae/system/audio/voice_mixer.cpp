@@ -10,6 +10,8 @@
 #include "voice_mixer.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 
 void VoiceMixer::Configure(uint32_t outChannels, uint32_t outRate, bool widenMono)
 {
@@ -41,12 +43,87 @@ SoftVoice* VoiceMixer::Create()
 void VoiceMixer::Destroy(SoftVoice* v)
 {
 	if (!v) return;
-	std::lock_guard<std::mutex> g(m_lock);
-	m_voices.erase(
-		std::remove_if(m_voices.begin(), m_voices.end(),
-			[v](const std::unique_ptr<SoftVoice>& p) { return p.get() == v; }),
-		m_voices.end());
+	// Move the voice out under the lock and free it after: its sample copy
+	// can be large, and the audio thread waits on m_lock while it is freed.
+	std::unique_ptr<SoftVoice> doomed;
+	{
+		std::lock_guard<std::mutex> g(m_lock);
+		for (auto it = m_voices.begin(); it != m_voices.end(); ++it) {
+			if (it->get() == v) {
+				doomed = std::move(*it);
+				m_voices.erase(it);
+				break;
+			}
+		}
+	}
 }
+
+bool VoiceMixer::SetStereoMatrix(SoftVoice& v, uint32_t srcChannels, uint32_t dstChannels,
+                                 const float* matrix,
+                                 const uint32_t* dstSpeakerBits, uint32_t dstBitCount)
+{
+	if (!matrix || srcChannels == 0 || dstChannels == 0) return false;
+	if (srcChannels != v.channels || srcChannels > SoftVoice::kMaxMatrixSrc) return false;
+
+	constexpr float kM3dB = 0.70710678f;
+	float g[2][SoftVoice::kMaxMatrixSrc] = {};
+
+	for (uint32_t d = 0; d < dstChannels; ++d) {
+		// Weight of device channel d on the stereo bus's L and R.
+		float wl = 0.0f, wr = 0.0f;
+		uint32_t bit;
+		if (dstSpeakerBits)
+			bit = (d < dstBitCount) ? dstSpeakerBits[d] : 0u;
+		else
+			bit = (d == 0) ? 0x1u : (d == 1) ? 0x2u : 0u;
+
+		switch (bit) {
+		case 0x1:     case 0x40:                            wl = 1.0f;               break; // FL, FLC
+		case 0x2:     case 0x80:                            wr = 1.0f;               break; // FR, FRC
+		case 0x4:                                           wl = wr = kM3dB;         break; // FC
+		case 0x10:    case 0x200:  case 0x1000: case 0x8000:  wl = kM3dB;            break; // BL SL TFL TBL
+		case 0x20:    case 0x400:  case 0x4000: case 0x20000: wr = kM3dB;            break; // BR SR TFR TBR
+		case 0x100:   case 0x800:  case 0x2000: case 0x10000: wl = wr = kM3dB;       break; // BC TC TFC TBC
+		default:                                                                     break; // LFE, unknown
+		}
+		if (wl == 0.0f && wr == 0.0f) continue;
+
+		for (uint32_t s = 0; s < srcChannels; ++s) {
+			const float m = matrix[(size_t)srcChannels * d + s];
+			g[0][s] += m * wl;
+			g[1][s] += m * wr;
+		}
+	}
+
+	std::copy(&g[0][0], &g[0][0] + 2 * SoftVoice::kMaxMatrixSrc, &v.outGain[0][0]);
+	v.hasMatrix = true;
+	return true;
+}
+
+namespace {
+
+// One source sample as signed 16-bit scale. 8-bit PCM is UNSIGNED (0..255,
+// center 128), which is what the WAV format and the sample loader produce.
+inline float ReadSample(const SoftVoice& v, size_t frame, uint32_t ch)
+{
+	const size_t si = frame * v.channels + ch;
+	if (v.bitsPerSample == 16)
+		return (float)reinterpret_cast<const int16_t*>(v.data.data())[si];
+	return (float)(((int32_t)v.data[si] - 128) << 8);
+}
+
+// Catmull-Rom cubic, the same kernel as mixer.cpp's catmull_rom_scalar (used
+// by cubic_interpolation_16_into at sample load). At x == 0 it returns p1
+// exactly, so a voice at step 1.0 plays its source samples bit for bit.
+inline double CatmullRom(double p0, double p1, double p2, double p3, double x)
+{
+	const double a0 = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3;
+	const double a1 = 1.0 * p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3;
+	const double a2 = -0.5 * p0 + 0.5 * p2;
+	return ((a0 * x + a1) * x + a2) * x + p1;
+}
+
+} // namespace
 
 void VoiceMixer::MixInto(int16_t* out, uint32_t frames)
 {
@@ -74,18 +151,29 @@ void VoiceMixer::MixInto(int16_t* out, uint32_t frames)
 		if (totalFrames == 0) continue;
 
 		// Sample-rate conversion and the voice's own frequency ratio, combined
-		// into one step. Nearest-neighbour: the emulated chips this feeds are
-		// already producing aliased square waves, so interpolation would be
-		// spending cycles to smooth something that is meant to be harsh.
+		// into one step. This path carries WAV samples (sample_start), and
+		// sample_set_freq / mixer_sweep_frequency pitch them, so it
+		// interpolates (Catmull-Rom) rather than taking the nearest sample,
+		// which aliased audibly. Chips never come through here; they ride the
+		// streaming path.
 		const double step = ((double)v->sampleRate / (double)m_outRate) * (double)v->freqRatio;
+
+		const bool useMatrix = v->hasMatrix && v->channels <= SoftVoice::kMaxMatrixSrc;
+		// What the widener sees of a mono voice: the mid of its L/R send, the
+		// same 0.5*(L+R) the Windows widen bus takes. 1.0 for the default
+		// (and the only matrix mixer.cpp builds for mono, L = R = 1).
+		const float monoMid = useMatrix ? 0.5f * (v->outGain[0][0] + v->outGain[1][0]) : 1.0f;
 
 		for (uint32_t f = 0; f < frames; ++f) {
 			size_t idx = (size_t)v->position;
 
 			if (idx >= totalFrames) {
 				if (v->looping && !v->exitLoopReq) {
-					v->position = 0.0;
-					idx = 0;
+					// Keep the fractional overshoot so a pitched loop stays
+					// seamless. At step 1.0 this is exactly 0, as before.
+					v->position = std::fmod(v->position, (double)totalFrames);
+					idx = (size_t)v->position;
+					if (idx >= totalFrames) { v->position = 0.0; idx = 0; }
 				} else {
 					// One-shot finished, or a loop asked to stop at the end of
 					// its current pass. Dropping buffersQueued to 0 is what
@@ -98,32 +186,59 @@ void VoiceMixer::MixInto(int16_t* out, uint32_t frames)
 				}
 			}
 
-			for (uint32_t c = 0; c < m_outChannels; ++c) {
-				// Mono voices feed every output channel; multi-channel voices
-				// map channel-for-channel and repeat the last one if the
-				// output is wider than the source.
-				const uint32_t src = (v->channels == 1)
-				                   ? 0u
-				                   : std::min(c, v->channels - 1);
+			const double frac = v->position - (double)idx;
 
-				int32_t sample = 0;
-				const size_t si = idx * v->channels + src;
-
-				if (v->bitsPerSample == 16) {
-					const int16_t* p = reinterpret_cast<const int16_t*>(v->data.data());
-					sample = p[si];
+			// Neighbor frames: wrap while the voice will loop again, hold the
+			// first/last sample otherwise.
+			const bool wraps = v->looping && !v->exitLoopReq;
+			auto neighbor = [&](ptrdiff_t off) -> size_t {
+				const ptrdiff_t n = (ptrdiff_t)totalFrames;
+				ptrdiff_t i = (ptrdiff_t)idx + off;
+				if (wraps) {
+					i %= n;
+					if (i < 0) i += n;
 				} else {
-					// 8-bit PCM is UNSIGNED (0..255, centre 128), which is what
-					// the WAV format and the sample loader produce. Bias to
-					// signed and scale to 16-bit.
-					sample = ((int32_t)v->data[si] - 128) << 8;
+					if (i < 0) i = 0;
+					if (i >= n) i = n - 1;
+				}
+				return (size_t)i;
+			};
+			const size_t i0 = neighbor(-1), i2 = neighbor(1), i3 = neighbor(2);
+
+			// Interpolated source frame, one value per source channel.
+			float src[SoftVoice::kMaxMatrixSrc];
+			const uint32_t nsrc = std::min(v->channels, SoftVoice::kMaxMatrixSrc);
+			for (uint32_t s = 0; s < nsrc; ++s) {
+				const float p1 = ReadSample(*v, idx, s);
+				if (frac == 0.0) {
+					src[s] = p1;   // exact source sample, no arithmetic
+				} else {
+					src[s] = (float)CatmullRom(ReadSample(*v, i0, s), p1,
+					                           ReadSample(*v, i2, s), ReadSample(*v, i3, s), frac);
+				}
+			}
+
+			for (uint32_t c = 0; c < m_outChannels; ++c) {
+				float sample;
+				if (useMatrix && c < 2) {
+					sample = 0.0f;
+					for (uint32_t s = 0; s < nsrc; ++s)
+						sample += src[s] * v->outGain[c][s];
+				} else {
+					// Default map: mono voices feed every output channel;
+					// multi-channel voices map channel-for-channel and repeat
+					// the last one if the output is wider than the source.
+					const uint32_t s = (v->channels == 1) ? 0u : std::min(c, nsrc - 1);
+					sample = src[s];
 				}
 
 				const int32_t contribution = (int32_t)(sample * v->gain);
 				m_acc[(size_t)f * m_outChannels + c] += contribution;
-				// Only mono voices feed the HDMI widener; genuine stereo is never processed.
-				if (widen && v->channels == 1 && c == 0) m_mono[f] += contribution;
 			}
+
+			// Only mono voices feed the HDMI widener; genuine stereo is never processed.
+			if (widen && v->channels == 1)
+				m_mono[f] += (int32_t)(src[0] * monoMid * v->gain);
 
 			v->position += step;
 		}

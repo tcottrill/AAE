@@ -270,6 +270,7 @@ public:
 
 	uint8_t* GetNextBuffer() override;
 	bool     Submit(uint8_t* buffer, uint32_t bytes) override;
+	void     FlushStream() override;
 
 	void  SetMasterVolume(float linear) override;
 	float GetMasterVolume() const override;
@@ -315,6 +316,7 @@ private:
 	VoiceMixer        m_mixer;
 	std::thread       m_thread;
 	std::atomic<bool> m_running{ false };
+	std::atomic<bool> m_flushRequested{ false };   // FlushStream -> ALSA feed thread
 
 	uint32_t          m_channels = 2;            // APP side: voice mixer, ring, Submit contract
 	snd_pcm_uframes_t m_period   = 0;            // frames per emulated video frame (rate / fps)
@@ -342,6 +344,7 @@ private:
 	uint32_t m_devChannels  = 2;
 	uint32_t m_devMask      = kSpkFL | kSpkFR;
 	Role     m_role[kMaxDevChannels] = { kRoleL, kRoleR };
+	uint32_t m_devBits[kMaxDevChannels] = { kSpkFL, kSpkFR };   // speaker bit per device channel
 	bool     m_stereoDirect = true;      // device is exactly FL,FR: mix straight into it
 
 	// [main] hdmi_passthrough (mixer.h): stereo PCM processing for a TV or
@@ -505,8 +508,9 @@ void LinuxAudioBackend::SetLayout(const uint32_t* speakerBits, uint32_t count)
 	m_devChannels = count;
 	m_devMask     = 0;
 	for (uint32_t c = 0; c < count && c < (uint32_t)kMaxDevChannels; ++c) {
-		m_role[c]  = RoleOfSpeaker(speakerBits[c]);
-		m_devMask |= speakerBits[c];
+		m_role[c]    = RoleOfSpeaker(speakerBits[c]);
+		m_devBits[c] = speakerBits[c];
+		m_devMask   |= speakerBits[c];
 	}
 	m_stereoDirect = (count == 2 && speakerBits[0] == kSpkFL && speakerBits[1] == kSpkFR);
 }
@@ -548,7 +552,10 @@ void LinuxAudioBackend::SetupBuffers(unsigned int rate, uint32_t maxFrames)
 	m_appBuffer.assign(((size_t)m_period + 1) * m_channels * sizeof(int16_t), 0);
 
 	// Output tone filter works on the app-side stereo mix (see ProduceDeviceFrames).
+	// Its int16 scratch is sized here, not on first use inside the PipeWire
+	// callback, which must never allocate.
 	m_tone.configure(rate, 2);
+	m_tone.reserve(m_maxFrames);
 
 	// Eight periods of streaming queue: deep enough to ride out a late video
 	// frame, shallow enough that it cannot become a second hidden latency
@@ -1736,6 +1743,12 @@ LinuxAudioBackend::~LinuxAudioBackend()
 void LinuxAudioBackend::FeedThread()
 {
 	while (m_running) {
+		// FlushStream asked for the device's own queue to be dropped. Done here
+		// because only this thread may call into the PCM while it is running.
+		if (m_flushRequested.exchange(false)) {
+			snd_pcm_drop(m_pcm);
+			snd_pcm_prepare(m_pcm);
+		}
 		ProduceDeviceFrames(m_devBuf.data(), (uint32_t)m_period);
 
 		snd_pcm_sframes_t written = snd_pcm_writei(m_pcm, m_devBuf.data(), m_period);
@@ -1774,6 +1787,25 @@ void LinuxAudioBackend::FeedThread()
 uint8_t* LinuxAudioBackend::GetNextBuffer()
 {
 	return m_appBuffer.data();
+}
+
+// Discards stream audio that was submitted but not yet played: the ring here,
+// and what the device already holds (PipeWire directly, ALSA on its feed thread).
+void LinuxAudioBackend::FlushStream()
+{
+	{
+		std::lock_guard<std::mutex> g(m_streamLock);
+		m_streamHead = m_streamCount = 0;
+		m_streamPriming = true;
+	}
+#ifdef AAE_HAVE_PIPEWIRE
+	if (m_pwLoop && m_pwStream) {
+		pw_thread_loop_lock(m_pwLoop);
+		pw_stream_flush(m_pwStream, false);
+		pw_thread_loop_unlock(m_pwLoop);
+	}
+#endif
+	if (m_pcm) m_flushRequested.store(true);
 }
 
 bool LinuxAudioBackend::Submit(uint8_t* buffer, uint32_t bytes)
@@ -1916,15 +1948,21 @@ bool LinuxAudioBackend::VoiceSubmit(VoiceHandle* v, const uint8_t* data,
 	SoftVoice* s = soft_of(v);
 	if (!s || !data || bytes == 0) return false;
 
-	// THE one that was actively dangerous: assign() reallocates, and MixInto
-	// holds a raw pointer into this vector while it reads.
-	const auto guard = m_mixer.LockVoices();
-	s->data.assign(data, data + bytes);
-	s->looping     = loop;
-	s->exitLoopReq = false;
-	s->position    = 0.0;
-	++s->buffersQueued;
-	return true;
+	// THE one that was actively dangerous: replacing the data reallocates,
+	// and MixInto holds a raw pointer into this vector while it reads, so the
+	// swap happens under the lock. The copy itself (a sample can be megabytes)
+	// is made BEFORE taking the lock and the old buffer is freed AFTER
+	// releasing it, so the audio thread never waits on either.
+	std::vector<uint8_t> fresh(data, data + bytes);
+	{
+		const auto guard = m_mixer.LockVoices();
+		s->data.swap(fresh);
+		s->looping     = loop;
+		s->exitLoopReq = false;
+		s->position    = 0.0;
+		++s->buffersQueued;
+	}
+	return true;   // `fresh` now holds the old buffer and is freed here
 }
 
 bool LinuxAudioBackend::VoiceStart(VoiceHandle* v)
@@ -1977,11 +2015,13 @@ void LinuxAudioBackend::VoiceSetVolume(VoiceHandle* v, float gain)
 
 void LinuxAudioBackend::VoiceSetFrequencyRatio(VoiceHandle* v, float ratio)
 {
-	// Clamped to XAudio2's own documented range so a driver that pushes an
-	// extreme pitch bend behaves the same on both backends.
+	// Clamped to what the Windows backend actually allows, so a driver that
+	// pushes an extreme pitch bend sounds the same on both: XAudio2's minimum
+	// ratio (0.0005) and the 8.0 maximum XAudio2Backend::VoiceCreate gives
+	// every voice (XAudio2 clamps to that, not to its 1024 API limit).
 	if (SoftVoice* s = soft_of(v)) {
 		const auto guard = m_mixer.LockVoices();
-		s->freqRatio = std::clamp(ratio, 0.0005f, 1024.0f);
+		s->freqRatio = std::clamp(ratio, 0.0005f, 8.0f);
 	}
 }
 
@@ -2003,15 +2043,20 @@ uint32_t LinuxAudioBackend::VoiceInputChannels(VoiceHandle* v)
 	return s->channels;
 }
 
-bool LinuxAudioBackend::VoiceSetOutputMatrix(VoiceHandle* /*v*/, uint32_t /*srcChannels*/,
-                                             uint32_t /*dstChannels*/,
-                                             const float* /*matrix*/)
+bool LinuxAudioBackend::VoiceSetOutputMatrix(VoiceHandle* v, uint32_t srcChannels,
+                                             uint32_t dstChannels,
+                                             const float* matrix)
 {
-	// Positional audio on Linux is Phase 3d (see the Phase 3b spec, 3.6/5).
-	// Returning false is honest rather than pretending: mixer.cpp reads it as
-	// "this backend cannot pan" and falls back to its own gain path, instead
-	// of believing a matrix was applied when nothing happened.
-	return false;
+	// mixer.cpp's SetPan sizes the matrix to OutputChannelCount() (the device
+	// channels), but voices mix onto the app-side stereo bus, so the device
+	// rows are folded onto L/R by speaker role (VoiceMixer::SetStereoMatrix).
+	// SetPan only ever fills FL/FR, so the fold matters only for a full
+	// matrix (positional audio, which is a null stub on Linux).
+	SoftVoice* s = soft_of(v);
+	if (!s) return false;
+	const auto guard = m_mixer.LockVoices();
+	return VoiceMixer::SetStereoMatrix(*s, srcChannels, dstChannels, matrix,
+	                                   m_devBits, std::min<uint32_t>(m_devChannels, kMaxDevChannels));
 }
 
 } // namespace
