@@ -9,6 +9,9 @@
 #endif
 #endif
 #include "config.h"
+#ifdef _WIN32
+#include "audio_backend.h"
+#endif
 #include "iniFile.h"
 #include "sys_str.h"   // aae_stricmp
 #include "aae_mame_driver.h"
@@ -261,6 +264,13 @@ void setup_config() {
     // Load all fields from aae.ini
     // 48000 is default
     config.samplerate = get_config_int("main", "samplerate", 48000);
+
+#ifdef _WIN32
+    // Read from the global aae.ini before any game-specific overrides.
+    const std::string audio_backend = get_config_string(
+        std::string("main"), std::string("audio_backend"), std::string("xaudio2"));
+    audio_backend_select(audio_backend.c_str());
+#endif
 
     // Speaker request (Linux output only). 0 = follow the output's reported
     // layout (the default): the native PipeWire backend opens the stream in

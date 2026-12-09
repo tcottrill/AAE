@@ -219,6 +219,12 @@
     <ClCompile Include="system\audio\xaudio2_backend.cpp">
       <Filter>Source Files\system\audio</Filter>
     </ClCompile>
+    <ClCompile Include="system\audio\wasapi_backend.cpp">
+      <Filter>Source Files\system\audio</Filter>
+    </ClCompile>
+    <ClCompile Include="system\audio\voice_mixer.cpp">
+      <Filter>Source Files\system\audio</Filter>
+    </ClCompile>
     <ClCompile Include="aae\led_service_handler.cpp">
       <Filter>Source Files\aae</Filter>
     </ClCompile>
@@ -492,6 +498,21 @@
       <Filter>Source Files\system\audio</Filter>
     </ClInclude>
     <ClInclude Include="system\audio\xaudio2_backend.h">
+      <Filter>Source Files\system\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="system\audio\async_wav_capture.h">
+      <Filter>Source Files\system\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="system\audio\wasapi_backend.h">
+      <Filter>Source Files\system\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="system\audio\software_voice_backend.h">
+      <Filter>Source Files\system\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="system\audio\voice_mixer.h">
+      <Filter>Source Files\system\audio</Filter>
+    </ClInclude>
+    <ClInclude Include="system\audio\windows_audio_output.h">
       <Filter>Source Files\system\audio</Filter>
     </ClInclude>
     <ClInclude Include="aae\led_service_handler.h">

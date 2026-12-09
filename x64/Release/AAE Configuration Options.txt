@@ -209,6 +209,13 @@
   ---------------------------------------------------------------------------
 
   samplerate            int       48000     Audio sample rate in Hz.
+  audio_backend         string    xaudio2   Windows audio backend: xaudio2 or
+                                            wasapi. WASAPI opens the default
+                                            Windows output in shared mode and
+                                            honors audio_output for native
+                                            surround and stereo/soundbar modes.
+                                            Set in [main] of aae.ini. Applies
+                                            at the next game start.
   mainvol               int       220       Master volume (0-255).  SOUND tab >
                                             MAIN VOLUME.
   samplevol             int       255       Game sample volume (0-255). Scales

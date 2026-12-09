@@ -95,7 +95,20 @@ bool VoiceMixer::SetStereoMatrix(SoftVoice& v, uint32_t srcChannels, uint32_t ds
 		}
 	}
 
-	std::copy(&g[0][0], &g[0][0] + 2 * SoftVoice::kMaxMatrixSrc, &v.outGain[0][0]);
+	for (uint32_t d = 0; d < 2; ++d)
+		std::copy_n(g[d], srcChannels, v.outGain[d]);
+	v.hasMatrix = true;
+	return true;
+}
+
+bool VoiceMixer::SetOutputMatrix(SoftVoice& v, uint32_t srcChannels, uint32_t dstChannels,
+                                 const float* matrix)
+{
+	if (!matrix || !srcChannels || srcChannels != v.channels ||
+	    srcChannels > SoftVoice::kMaxMatrixSrc || !dstChannels ||
+	    dstChannels > SoftVoice::kMaxMatrixDst) return false;
+	for (uint32_t d = 0; d < dstChannels; ++d)
+		std::copy_n(matrix + size_t(d) * srcChannels, srcChannels, v.outGain[d]);
 	v.hasMatrix = true;
 	return true;
 }
@@ -109,7 +122,7 @@ inline float ReadSample(const SoftVoice& v, size_t frame, uint32_t ch)
 	const size_t si = frame * v.channels + ch;
 	if (v.bitsPerSample == 16)
 		return (float)reinterpret_cast<const int16_t*>(v.data.data())[si];
-	return (float)(((int32_t)v.data[si] - 128) << 8);
+	return (float)(((int32_t)v.data[si] - 128) * 256);
 }
 
 // Catmull-Rom cubic, the same kernel as mixer.cpp's catmull_rom_scalar (used
@@ -131,6 +144,28 @@ void VoiceMixer::MixInto(int16_t* out, uint32_t frames)
 
 	std::lock_guard<std::mutex> g(m_lock);
 
+	Accumulate(frames);
+	const size_t samples = (size_t)frames * m_outChannels;
+	for (size_t i = 0; i < samples; ++i) {
+		const int32_t s = (int32_t)(m_acc[i] * m_master);
+		out[i] = (int16_t)std::clamp(s, -32768, 32767);
+	}
+}
+
+float VoiceMixer::MixIntoFloat(float* out, uint32_t frames)
+{
+	std::lock_guard<std::mutex> g(m_lock);
+	if (!out || frames == 0) return m_master;
+
+	Accumulate(frames);
+	const size_t samples = (size_t)frames * m_outChannels;
+	for (size_t i = 0; i < samples; ++i)
+		out[i] = m_acc[i] * (1.0f / 32768.0f);
+	return m_master;
+}
+
+void VoiceMixer::Accumulate(uint32_t frames)
+{
 	const size_t samples = (size_t)frames * m_outChannels;
 
 	// Accumulate in 32-bit so summed voices cannot wrap before the final
@@ -220,16 +255,16 @@ void VoiceMixer::MixInto(int16_t* out, uint32_t frames)
 
 			for (uint32_t c = 0; c < m_outChannels; ++c) {
 				float sample;
-				if (useMatrix && c < 2) {
+				if (useMatrix && c < SoftVoice::kMaxMatrixDst) {
 					sample = 0.0f;
 					for (uint32_t s = 0; s < nsrc; ++s)
 						sample += src[s] * v->outGain[c][s];
 				} else {
-					// Default map: mono voices feed every output channel;
-					// multi-channel voices map channel-for-channel and repeat
-					// the last one if the output is wider than the source.
-					const uint32_t s = (v->channels == 1) ? 0u : std::min(c, nsrc - 1);
-					sample = src[s];
+					// Without an explicit matrix, ordinary mono and stereo
+					// samples feed the fronts. The master handles surround fill.
+					if (m_outChannels == 1 && nsrc == 2) sample = 0.5f * (src[0] + src[1]);
+					else if (nsrc == 1 && c < 2) sample = src[0];
+					else sample = c < nsrc ? src[c] : 0.0f;
 				}
 
 				const int32_t contribution = (int32_t)(sample * v->gain);
@@ -251,9 +286,5 @@ void VoiceMixer::MixInto(int16_t* out, uint32_t frames)
 			m_acc[2 * f]     += dl;
 			m_acc[2 * f + 1] += dr;
 		}
-	}
-	for (size_t i = 0; i < samples; ++i) {
-		const int32_t s = (int32_t)(m_acc[i] * m_master);
-		out[i] = (int16_t)std::clamp(s, -32768, 32767);
 	}
 }

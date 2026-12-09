@@ -14,13 +14,13 @@
 // header just to learn what it was implementing.
 //
 // Implementations:
-//   xaudio2_backend.cpp   Windows
+//   xaudio2_backend.cpp   Windows (default)
+//   wasapi_backend.cpp    Windows (shared mode)
 //   alsa_backend.cpp      Linux (software voice mixing - see voice_mixer.h)
 //   Teensy 4.1            later: DAC-driven, per docs/superpowers/specs
 //
-// Exactly ONE backend translation unit is linked into any given binary. Each
-// defines its own layout for the opaque VoiceHandle below, so linking two at
-// once would be an ODR violation - the build must never do it.
+// The platform factory chooses one backend instance. The mixer treats all
+// per-voice handles as opaque and returns them to the backend that owns them.
 // =============================================================================
 #pragma once
 
@@ -31,9 +31,8 @@
 // the full definition is pulled in by the backend .cpp where it is used.
 struct WaveFormat;
 
-// Opaque per-channel voice. The concrete definition lives in the backend
-// .cpp - mixer.cpp only ever holds a pointer. A backend with no per-voice
-// concept (ALSA) routes these into its own software mixer.
+// Opaque per-channel voice. mixer.cpp only holds a pointer. Software backends
+// route voice operations through their software mixer.
 struct VoiceHandle;
 
 class IAudioBackend {
@@ -62,17 +61,15 @@ public:
 	virtual void  SetMasterVolume(float linear) = 0;
 	virtual float GetMasterVolume() const = 0;
 
-	// Output channel count and SPEAKER_xxx mask of the mastering voice.
-	// Captured after Init from XAudio2's GetVoiceDetails / GetChannelMask.
-	// Used by X3DAudio init and by per-voice SetOutputMatrix sizing.
+	// Logical channel count and SPEAKER_xxx mask selected at Init, used by
+	// X3DAudio and per-voice output matrices for the life of this instance.
 	virtual uint32_t OutputChannelCount() const = 0;
 	virtual uint32_t OutputChannelMask() const = 0;
 
-	// --- HDMI stereo processing ([main] hdmi_passthrough, Linux) ---
+	// --- HDMI stereo processing ([main] hdmi_passthrough) ---
 	// True when Init decided to hand a TV/soundbar plain stereo PCM on FL/FR
 	// with mono sources widened (mono_stereo_width.h). The decision is made once
-	// in Init and does not change. Everything but the Linux backend keeps the
-	// default and behaves exactly as before.
+	// in Init and does not change during playback.
 	virtual bool HdmiStereoActive() const { return false; }
 
 	// Short uppercase description of the output mode this backend settled on
@@ -145,15 +142,15 @@ protected:
 IAudioBackend* audio_backend_instance();
 
 // -----------------------------------------------------------------------------
-// Creates the backend this binary was built for. Defined in exactly one
+// Creates the selected backend. Defined in exactly one
 // translation unit per platform: xaudio2_backend.cpp on Windows,
 // alsa_backend.cpp on Linux.
-//
-// Returns nullptr if the audio device cannot be opened. Callers MUST handle
-// that - a machine with no sound card is a legitimate configuration, not an
-// error, and the emulator should run silently rather than refuse to start.
-//
-// This replaces mixer.cpp's hardcoded `std::make_unique<XAudio2Backend>()`,
-// which named a concrete Windows type from otherwise portable code.
+// Device setup and error handling happen in IAudioBackend::Init.
 // -----------------------------------------------------------------------------
 std::unique_ptr<IAudioBackend> create_audio_backend();
+
+#ifdef _WIN32
+// Call before mixer_init. The selection applies to the next backend instance.
+// Supported names are xaudio2 (the default) and wasapi, case-insensitively.
+void audio_backend_select(const char* name);
+#endif

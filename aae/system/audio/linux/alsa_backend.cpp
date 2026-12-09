@@ -20,12 +20,10 @@
 // lives in voice_mixer.h, which contains no OS calls so the Teensy target can
 // reuse it.
 //
-// Only ONE backend translation unit is ever linked into a binary (see
-// audio_backend.h), so this file's private VoiceHandle definition cannot
-// collide with xaudio2_backend.cpp's.
+// SoftwareVoiceBackend shares the per-voice controls with Windows WASAPI.
 //==============================================================================
 #include "audio_backend.h"
-#include "voice_mixer.h"
+#include "software_voice_backend.h"
 #include "mixer.h"     // WaveFormat, mixer_get_speaker_config, mixer_get_output_filter
 #include "output_tone.h"
 #include "sys_log.h"
@@ -56,19 +54,6 @@
 #include <thread>
 #include <vector>
 
-//------------------------------------------------------------------------------
-// The opaque handle audio_backend.h forward-declares. On this backend it is
-// simply a software voice owned by VoiceMixer - there is no device object per
-// voice, because neither PipeWire nor ALSA has a concept of one.
-//------------------------------------------------------------------------------
-struct VoiceHandle {
-	SoftVoice* soft = nullptr;
-};
-
-static inline SoftVoice* soft_of(VoiceHandle* v)
-{
-	return v ? v->soft : nullptr;
-}
 
 namespace {
 
@@ -260,7 +245,7 @@ static const char* PwField(const spa_dict* props, const char* key)
 //------------------------------------------------------------------------------
 // LinuxAudioBackend
 //------------------------------------------------------------------------------
-class LinuxAudioBackend final : public IAudioBackend {
+class LinuxAudioBackend final : public SoftwareVoiceBackend {
 public:
 	LinuxAudioBackend() = default;
 	~LinuxAudioBackend() override;
@@ -278,21 +263,6 @@ public:
 	uint32_t OutputChannelCount() const override;
 	uint32_t OutputChannelMask() const override;
 
-	VoiceHandle* VoiceCreate(const WaveFormat& fmt) override;
-	void         VoiceDestroy(VoiceHandle* v) override;
-
-	bool VoiceSubmit(VoiceHandle* v, const uint8_t* data,
-	                 uint32_t bytes, bool loop) override;
-	bool VoiceStart(VoiceHandle* v) override;
-	void VoiceStop(VoiceHandle* v) override;
-	void VoiceFlush(VoiceHandle* v) override;
-	void VoiceExitLoop(VoiceHandle* v) override;
-
-	void VoiceSetVolume(VoiceHandle* v, float gain) override;
-	void VoiceSetFrequencyRatio(VoiceHandle* v, float ratio) override;
-
-	uint32_t VoiceBuffersQueued(VoiceHandle* v) override;
-	uint32_t VoiceInputChannels(VoiceHandle* v) override;
 
 	bool VoiceSetOutputMatrix(VoiceHandle* v, uint32_t srcChannels,
 	                          uint32_t dstChannels,
@@ -313,7 +283,6 @@ private:
 	bool              m_active      = false;     // an Init succeeded and its totals are not yet logged
 
 	snd_pcm_t*        m_pcm      = nullptr;
-	VoiceMixer        m_mixer;
 	std::thread       m_thread;
 	std::atomic<bool> m_running{ false };
 	std::atomic<bool> m_flushRequested{ false };   // FlushStream -> ALSA feed thread
@@ -1915,133 +1884,6 @@ uint32_t LinuxAudioBackend::OutputChannelMask() const { return m_devMask; }
 //------------------------------------------------------------------------------
 // Voice path - all of it delegated to VoiceMixer.
 //------------------------------------------------------------------------------
-VoiceHandle* LinuxAudioBackend::VoiceCreate(const WaveFormat& fmt)
-{
-	SoftVoice* s = m_mixer.Create();
-	if (!s) return nullptr;
-
-	// Locked separately from Create(), which takes the same non-recursive lock
-	// and has already released it. The voice is in the mix list by now, so
-	// these writes race the audio thread without this.
-	{
-		const auto guard = m_mixer.LockVoices();
-		s->channels      = fmt.channels ? fmt.channels : 1;
-		s->sampleRate    = fmt.rate ? fmt.rate : 44100;
-		s->bitsPerSample = fmt.bits ? fmt.bits : 16;
-	}
-
-	VoiceHandle* v = new VoiceHandle();
-	v->soft = s;
-	return v;
-}
-
-void LinuxAudioBackend::VoiceDestroy(VoiceHandle* v)
-{
-	if (!v) return;
-	m_mixer.Destroy(v->soft);
-	delete v;
-}
-
-bool LinuxAudioBackend::VoiceSubmit(VoiceHandle* v, const uint8_t* data,
-                                    uint32_t bytes, bool loop)
-{
-	SoftVoice* s = soft_of(v);
-	if (!s || !data || bytes == 0) return false;
-
-	// THE one that was actively dangerous: replacing the data reallocates,
-	// and MixInto holds a raw pointer into this vector while it reads, so the
-	// swap happens under the lock. The copy itself (a sample can be megabytes)
-	// is made BEFORE taking the lock and the old buffer is freed AFTER
-	// releasing it, so the audio thread never waits on either.
-	std::vector<uint8_t> fresh(data, data + bytes);
-	{
-		const auto guard = m_mixer.LockVoices();
-		s->data.swap(fresh);
-		s->looping     = loop;
-		s->exitLoopReq = false;
-		s->position    = 0.0;
-		++s->buffersQueued;
-	}
-	return true;   // `fresh` now holds the old buffer and is freed here
-}
-
-bool LinuxAudioBackend::VoiceStart(VoiceHandle* v)
-{
-	SoftVoice* s = soft_of(v);
-	if (!s) return false;
-	const auto guard = m_mixer.LockVoices();
-	s->playing = true;
-	return true;
-}
-
-void LinuxAudioBackend::VoiceStop(VoiceHandle* v)
-{
-	if (SoftVoice* s = soft_of(v)) {
-		const auto guard = m_mixer.LockVoices();
-		s->playing = false;
-	}
-}
-
-void LinuxAudioBackend::VoiceFlush(VoiceHandle* v)
-{
-	if (SoftVoice* s = soft_of(v)) {
-		// clear() frees the buffer MixInto may be reading - the same hazard as
-		// VoiceSubmit's assign().
-		const auto guard = m_mixer.LockVoices();
-		s->playing       = false;
-		s->position      = 0.0;
-		s->buffersQueued = 0;
-		s->data.clear();
-	}
-}
-
-void LinuxAudioBackend::VoiceExitLoop(VoiceHandle* v)
-{
-	// Stop looping at the END of the current pass; the tail still plays. The
-	// mixer honours this by not rewinding once the cursor runs off the end.
-	if (SoftVoice* s = soft_of(v)) {
-		const auto guard = m_mixer.LockVoices();
-		s->exitLoopReq = true;
-	}
-}
-
-void LinuxAudioBackend::VoiceSetVolume(VoiceHandle* v, float gain)
-{
-	if (SoftVoice* s = soft_of(v)) {
-		const auto guard = m_mixer.LockVoices();
-		s->gain = std::clamp(gain, 0.0f, 4.0f);
-	}
-}
-
-void LinuxAudioBackend::VoiceSetFrequencyRatio(VoiceHandle* v, float ratio)
-{
-	// Clamped to what the Windows backend actually allows, so a driver that
-	// pushes an extreme pitch bend sounds the same on both: XAudio2's minimum
-	// ratio (0.0005) and the 8.0 maximum XAudio2Backend::VoiceCreate gives
-	// every voice (XAudio2 clamps to that, not to its 1024 API limit).
-	if (SoftVoice* s = soft_of(v)) {
-		const auto guard = m_mixer.LockVoices();
-		s->freqRatio = std::clamp(ratio, 0.0005f, 8.0f);
-	}
-}
-
-uint32_t LinuxAudioBackend::VoiceBuffersQueued(VoiceHandle* v)
-{
-	SoftVoice* s = soft_of(v);
-	if (!s) return 0;
-	// Read under the lock too: MixInto decrements this when a one-shot drains,
-	// and mixer.cpp polls it every frame to decide whether a channel is free.
-	const auto guard = m_mixer.LockVoices();
-	return s->buffersQueued;
-}
-
-uint32_t LinuxAudioBackend::VoiceInputChannels(VoiceHandle* v)
-{
-	SoftVoice* s = soft_of(v);
-	if (!s) return 0;
-	const auto guard = m_mixer.LockVoices();
-	return s->channels;
-}
 
 bool LinuxAudioBackend::VoiceSetOutputMatrix(VoiceHandle* v, uint32_t srcChannels,
                                              uint32_t dstChannels,

@@ -5,10 +5,8 @@
 // OVERVIEW
 // --------
 // Audio engine providing two playback paths. The OS-level engine is
-// abstracted behind IAudioBackend (see xaudio2_backend.h) -- XAudio2Backend
-// is the only concrete implementation today, but nothing in this header is
-// XAudio2-specific; a WASAPI or ALSA backend slots in without callers
-// changing:
+// abstracted behind IAudioBackend (audio_backend.h). Windows selects XAudio2
+// or WASAPI at startup. Linux uses its PipeWire/ALSA backend.
 //
 //   1. VOICE PATH (per-channel playback via IAudioBackend)
 //      One backend voice (opaque VoiceHandle) per channel. Best for one-shot
@@ -355,8 +353,8 @@
 // and routes both the per-frame mix submission AND the per-channel voice
 // path (sample_start / sample_stop / etc., via the Voice* methods) through
 // it -- mixer.cpp never touches a concrete backend type directly.
-// XAudio2Backend is the only concrete implementation today; a future WASAPI
-// or ALSA backend would slot in here without callers changing.
+// Windows has XAudio2Backend and WasapiBackend; Linux has its PipeWire/ALSA
+// backend. Callers do not change with the backend.
 //
 //   int WavLoadFileInternal(buffer, size, SAMPLE*)
 //       Parse WAV from memory into a SAMPLE struct. Returns 1 on success.
@@ -399,7 +397,9 @@
 //   void mixer_get_vu(float* left, float* right)  // 0..1 peak levels
 //   void mixer_reset_vu()
 //
-// #define OGG_DECODE / MP3_DECODE in mixer.cpp to enable stb_vorbis / minimp3
+// OGG and MP3 loading: put stb_vorbis.h/.c and minimp3.h/minimp3_ex.h on the
+// include path (and stb_vorbis.c in the build); mixer.cpp then enables them.
+// AUDIO_NO_OGG / AUDIO_NO_MP3 leave one out. Without the files: WAV only.
 //
 //
 // INIT / SHUTDOWN SEQUENCE

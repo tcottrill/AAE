@@ -151,6 +151,7 @@
         of the emulator's driver roster.
       -->
       <AdditionalOptions>/WHOLEARCHIVE:aae_core.lib %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalDependencies>opengl32.lib;glu32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -181,6 +182,7 @@
            aae_core.lib's self-registering drivers need the whole archive
            force-linked or most games silently vanish from the registry. -->
       <AdditionalOptions>/WHOLEARCHIVE:aae_core.lib %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalDependencies>opengl32.lib;glu32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -243,6 +245,11 @@
     <ClInclude Include="system\audio\wav_writer.h" />
     <ClInclude Include="system\audio\audio_backend.h" />
     <ClInclude Include="system\audio\xaudio2_backend.h" />
+    <ClInclude Include="system\audio\async_wav_capture.h" />
+    <ClInclude Include="system\audio\software_voice_backend.h" />
+    <ClInclude Include="system\audio\wasapi_backend.h" />
+    <ClInclude Include="system\audio\voice_mixer.h" />
+    <ClInclude Include="system\audio\windows_audio_output.h" />
     <ClInclude Include="system\graphics\colordefs.h" />
     <ClInclude Include="system\graphics\aae_gl.h" />
     <ClInclude Include="system\graphics\aae_wgl.h" />
@@ -338,6 +345,8 @@
     <ClCompile Include="system\audio\mixer.cpp" />
     <ClCompile Include="system\audio\wav_writer.cpp" />
     <ClCompile Include="system\audio\xaudio2_backend.cpp" />
+    <ClCompile Include="system\audio\wasapi_backend.cpp" />
+    <ClCompile Include="system\audio\voice_mixer.cpp" />
     <ClCompile Include="system\graphics\sys_gl.cpp" />
     <ClCompile Include="system\graphics\jpeg_loader.cpp" />
     <ClCompile Include="system\graphics\png_loader.cpp" />

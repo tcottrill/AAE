@@ -9,8 +9,7 @@
 // IAudioBackend is the interface mixer.cpp uses to push interleaved S16 stereo
 // audio to the OS, AND (as of Task 2) to drive the per-channel voice path --
 // mixer.cpp holds only an opaque VoiceHandle* per channel and never touches
-// XAudio2 types directly. It hides the engine (XAudio2 today, WASAPI / ALSA
-// tomorrow) from the software mixer.
+// XAudio2 types directly. The startup factory selects the Windows engine.
 //
 // XAudio2Backend is the concrete implementation. A backend with no per-voice
 // concept (e.g. ALSA) implements the Voice* methods against its own software

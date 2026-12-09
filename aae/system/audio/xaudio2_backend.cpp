@@ -13,12 +13,14 @@
 // applies the 80% default through its own mixer_set_master_volume after Init
 // returns. Init only stands up the streaming infrastructure.
 // =============================================================================
+#include "wasapi_backend.h"
 #include "xaudio2_backend.h"
 #include "mixer.h"
 #include "mono_stereo_width.h"
 #include "output_tone.h"
 #include "sys_log.h"
-#include "wav_writer.h"
+#include "windows_audio_output.h"
+#include "async_wav_capture.h"
 #include <xapo.h>
 #include <mmdeviceapi.h>
 #include <propidl.h>
@@ -79,14 +81,12 @@ struct VoiceHandle {
 // Implemented against raw IXAPO (no CXAPOBase / xapobase.lib) to keep the
 // build dependency-free for both the SDK and the WIN7BUILD redist paths.
 // =============================================================================
-struct CaptureXAPO final : public IXAPO {
+struct CaptureXAPO final : public IXAPO, public AsyncWavCapture {
 	// --- lifetime --------------------------------------------------------
 	std::atomic<ULONG> m_refs{ 1 };
 
-	// --- format (set in LockForProcess) ----------------------------------
-	uint32_t m_channels = 2;
-	// Per-source-channel stereo gains, [ch][0]=L [ch][1]=R.
-	float m_gains[8][2] = {};
+	DWORD m_mask = 0;
+	win_audio::StereoCaptureFold m_fold;
 
 	// Master-volume scaling. The effect chain runs BEFORE the mastering
 	// voice's SetVolume, so without this the capture clips where the
@@ -94,55 +94,6 @@ struct CaptureXAPO final : public IXAPO {
 	// Kept in sync by SetMasterVolume so the file tracks what is heard.
 	std::atomic<float> m_gain{ 1.0f };
 
-	// --- capture queue (audio thread -> writer thread) -------------------
-	std::mutex              m_qmutex;
-	std::condition_variable m_qcv;
-	std::deque<std::vector<int16_t>> m_queue;
-	std::atomic<bool>       m_running{ false };
-	std::thread             m_writer;
-	WavWriter               m_wav;
-
-	// ---------------------------------------------------------------------
-	bool StartFile(const char* path, int rateHz)
-	{
-		if (!m_wav.open(path, rateHz)) return false;
-		m_running.store(true, std::memory_order_release);
-		m_writer = std::thread([this]() { WriterLoop(); });
-		return true;
-	}
-
-	// Idempotent. Joins the writer thread and finalizes the file.
-	void StopFile()
-	{
-		if (m_running.exchange(false, std::memory_order_acq_rel)) {
-			m_qcv.notify_one();
-			if (m_writer.joinable()) m_writer.join();
-		}
-		// Drain anything the writer missed between its last pass and join.
-		std::deque<std::vector<int16_t>> rest;
-		{
-			std::lock_guard<std::mutex> lock(m_qmutex);
-			rest.swap(m_queue);
-		}
-		for (const auto& chunk : rest)
-			m_wav.write(chunk.data(), chunk.size() / 2);
-		m_wav.close();
-	}
-
-	void WriterLoop()
-	{
-		std::unique_lock<std::mutex> lock(m_qmutex);
-		while (m_running.load(std::memory_order_acquire)) {
-			m_qcv.wait_for(lock, std::chrono::milliseconds(100));
-			std::deque<std::vector<int16_t>> batch;
-			batch.swap(m_queue);
-			lock.unlock();
-			for (const auto& chunk : batch)
-				m_wav.write(chunk.data(), chunk.size() / 2);
-			m_wav.flush();
-			lock.lock();
-		}
-	}
 
 	// --- IUnknown --------------------------------------------------------
 	HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override
@@ -232,30 +183,7 @@ struct CaptureXAPO final : public IXAPO {
 		    !pInputLockedParameters[0].pFormat)
 			return E_INVALIDARG;
 
-		m_channels = pInputLockedParameters[0].pFormat->nChannels;
-		if (m_channels < 1) m_channels = 1;
-		if (m_channels > 8) m_channels = 8;
-
-		// Stereo gain table per source channel. Standard WAVEFORMATEXTENSIBLE
-		// order for the common masks: FL FR C LFE BL BR SL SR. Center and
-		// surrounds fold in at -3 dB (0.7071), LFE is dropped.
-		constexpr float kM3dB = 0.70710678f;
-		std::memset(m_gains, 0, sizeof(m_gains));
-		if (m_channels == 1) {
-			m_gains[0][0] = 1.0f; m_gains[0][1] = 1.0f;
-		} else {
-			static const float table[8][2] = {
-				{ 1.0f,  0.0f  },   // FL
-				{ 0.0f,  1.0f  },   // FR
-				{ kM3dB, kM3dB },   // C
-				{ 0.0f,  0.0f  },   // LFE
-				{ kM3dB, 0.0f  },   // BL
-				{ 0.0f,  kM3dB },   // BR
-				{ kM3dB, 0.0f  },   // SL
-				{ 0.0f,  kM3dB },   // SR
-			};
-			std::memcpy(m_gains, table, sizeof(table));
-		}
+		m_fold.Configure(m_mask, pInputLockedParameters[0].pFormat->nChannels);
 		return S_OK;
 	}
 
@@ -278,7 +206,7 @@ struct CaptureXAPO final : public IXAPO {
 			pOutputProcessParameters[0].BufferFlags = in.BufferFlags;
 		}
 
-		if (!IsEnabled || !m_running.load(std::memory_order_acquire))
+		if (!IsEnabled || !active())
 			return;
 		const UINT32 frames = in.ValidFrameCount;
 		if (frames == 0) return;
@@ -288,41 +216,12 @@ struct CaptureXAPO final : public IXAPO {
 			// Silence is part of the session - record it as zeros.
 			std::memset(chunk.data(), 0, chunk.size() * sizeof(int16_t));
 		} else {
-			// Soft-knee saturation: the float twin of mixer_soft_clip
-			// (mixer.cpp). Below the -1.16 dBFS knee samples pass bit-exact;
-			// only genuine overmix folds smoothly (tanh) into the remaining
-			// headroom - a hard clamp here put audible clipping in the file
-			// that the OS endpoint limiter keeps off the speakers.
-			auto soft_clip = [](float v) -> float {
-				constexpr float kKnee = 0.875f;
-				constexpr float kFold = 0.125f;
-				const float av = std::fabs(v);
-				if (av <= kKnee) return v;
-				return (v < 0.0f ? -1.0f : 1.0f)
-				     * (kKnee + kFold * std::tanh((av - kKnee) / kFold));
-			};
-
 			const float* src = static_cast<const float*>(in.pBuffer);
 			const float gain = m_gain.load(std::memory_order_relaxed);
-			for (UINT32 f = 0; f < frames; ++f) {
-				float l = 0.0f, r = 0.0f;
-				for (uint32_t c = 0; c < m_channels; ++c) {
-					const float s = src[f * m_channels + c];
-					l += s * m_gains[c][0];
-					r += s * m_gains[c][1];
-				}
-				l = soft_clip(l * gain);
-				r = soft_clip(r * gain);
-				chunk[f * 2 + 0] = static_cast<int16_t>(l * 32767.0f);
-				chunk[f * 2 + 1] = static_cast<int16_t>(r * 32767.0f);
-			}
+			m_fold.Apply(src, chunk.data(), frames, gain);
 		}
 
-		{
-			std::lock_guard<std::mutex> lock(m_qmutex);
-			m_queue.push_back(std::move(chunk));
-		}
-		m_qcv.notify_one();
+		enqueue(std::move(chunk));
 	}
 
 	UINT32 STDMETHODCALLTYPE CalcInputFrames(UINT32 OutputFrameCount) override
@@ -505,174 +404,35 @@ struct ToneXAPO final : public InPlaceFloatXAPO {
 };
 
 // =============================================================================
-// UpmixXAPO: NATIVE mode on a real >2 channel endpoint. XAudio2's stock 2->5.1
-// matrix leaves center/LFE/rears empty, so this fills them from the FL/FR mix.
-//
-// Faithful float port of LinuxAudioBackend::Upmix (linux/alsa_backend.cpp,
-// the reference for every coefficient and the reasoning in its comments):
-//   FL/FR untouched      C = 0.5*(L+R)      LFE = ~120 Hz one-pole low-pass of C
-//   surrounds = +-0.5*(L-R) + kSurroundFill*mono, ~12 ms late (stride-2 ring)
-//   centre rear/height = delayed mono fill only
-// Differences from the Linux int16 code: float (no clamping, the device limiter
-// is downstream), and the non-front roles are ADDED to whatever the mastering
-// voice already holds in those channels rather than overwriting it.
-// Roles come from the master's SPEAKER_* mask in ascending-bit (interleave) order.
-// =============================================================================
+// Upmix the mastering voice's native speaker layout after the tone filter.
 struct UpmixXAPO final : public InPlaceFloatXAPO {
-	enum Role : uint8_t { kRoleL, kRoleR, kRoleC, kRoleLFE, kRoleSurL, kRoleSurR, kRoleSurMono };
-	static constexpr float kSurroundFill = 0.5f;   // same final value as alsa_backend.cpp
-
-	Role  m_role[8] = {};
-	std::vector<float> m_delay;   // stride 2: [0]=0.5*(L-R) [1]=kSurroundFill*mono
-	size_t m_pos = 0;
-	float  m_lfe = 0.0f, m_lfeK = 0.0f;
-	uint32_t m_iL = 0, m_iR = 1;   // channel indices of the front pair
-
-	// Mirrors RoleOfSpeaker() in alsa_backend.cpp.
-	static Role RoleOfSpeaker(DWORD bit)
-	{
-		switch (bit) {
-		case SPEAKER_FRONT_LEFT:  case SPEAKER_FRONT_LEFT_OF_CENTER:  return kRoleL;
-		case SPEAKER_FRONT_RIGHT: case SPEAKER_FRONT_RIGHT_OF_CENTER: return kRoleR;
-		case SPEAKER_FRONT_CENTER:                                    return kRoleC;
-		case SPEAKER_LOW_FREQUENCY:                                   return kRoleLFE;
-		case SPEAKER_BACK_LEFT: case SPEAKER_SIDE_LEFT:
-		case SPEAKER_TOP_FRONT_LEFT: case SPEAKER_TOP_BACK_LEFT:      return kRoleSurL;
-		case SPEAKER_BACK_RIGHT: case SPEAKER_SIDE_RIGHT:
-		case SPEAKER_TOP_FRONT_RIGHT: case SPEAKER_TOP_BACK_RIGHT:    return kRoleSurR;
-		case SPEAKER_BACK_CENTER: case SPEAKER_TOP_CENTER:
-		case SPEAKER_TOP_FRONT_CENTER: case SPEAKER_TOP_BACK_CENTER:  return kRoleSurMono;
-		default:                                                      return kRoleC;
-		}
-	}
-
-	// Fills roles[] for `channels` interleaved channels. A mask whose bit count
-	// disagrees with the channel count (or 0) falls back to the standard layout
-	// for 4/6/8 channels; any other count returns false (no upmix is installed).
-	static bool Resolve(DWORD mask, uint32_t channels, Role* roles)
-	{
-		auto popcount = [](DWORD m) { uint32_t n = 0; for (; m; m &= m - 1) ++n; return n; };
-		if (channels < 3 || channels > 8) return false;
-		if (popcount(mask) != channels) {
-			switch (channels) {
-			case 4: mask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT; break;
-			case 6: mask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER | SPEAKER_LOW_FREQUENCY
-			             | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT; break;
-			case 8: mask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER | SPEAKER_LOW_FREQUENCY
-			             | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT | SPEAKER_SIDE_LEFT | SPEAKER_SIDE_RIGHT; break;
-			default: return false;
-			}
-		}
-		uint32_t c = 0;
-		for (DWORD bit = 1; bit && c < channels; bit <<= 1)
-			if (mask & bit) roles[c++] = RoleOfSpeaker(bit);
-		return c == channels;
-	}
+	explicit UpmixXAPO(DWORD mask) : m_mask(mask) {}
 
 	const wchar_t* Name() const override { return L"AAE Surround Upmix"; }
+	void OnLock() override { m_upmix.Configure(m_mask, m_channels, m_rate); }
+	void Run(float* buf, UINT32 frames) override { m_upmix.Apply(buf, frames); }
 
-	void OnLock() override
-	{
-		m_delay.assign(((size_t)(m_rate * 12 / 1000) + 1) * 2, 0.0f);
-		m_pos = 0;
-		m_lfe = 0.0f;
-		m_lfeK = 1.0f - expf(-2.0f * 3.14159265f * 120.0f / (float)m_rate);
-		m_iL = 0; m_iR = 1;
-		for (uint32_t c = m_channels; c-- > 0;) {
-			if (m_role[c] == kRoleL) m_iL = c;
-			if (m_role[c] == kRoleR) m_iR = c;
-		}
-	}
-
-	void Run(float* buf, UINT32 frames) override
-	{
-		const size_t slots = m_delay.size() / 2;
-		for (UINT32 i = 0; i < frames; ++i) {
-			float* frame = buf + (size_t)i * m_channels;
-			const float L = frame[m_iL], R = frame[m_iR];
-			const float mono = 0.5f * (L + R);
-
-			float* slot = &m_delay[m_pos * 2];
-			const float dDelayed = slot[0];
-			const float mDelayed = slot[1];
-			slot[0] = 0.5f * (L - R);
-			slot[1] = kSurroundFill * mono;
-			m_pos = (m_pos + 1 == slots) ? 0 : m_pos + 1;
-
-			m_lfe += m_lfeK * (mono - m_lfe);
-
-			for (uint32_t c = 0; c < m_channels; ++c) {
-				switch (m_role[c]) {
-				case kRoleL: case kRoleR: break;                 // untouched
-				case kRoleC:       frame[c] += mono;                   break;
-				case kRoleLFE:     frame[c] += m_lfe;                  break;
-				case kRoleSurL:    frame[c] +=  dDelayed + mDelayed;   break;
-				case kRoleSurR:    frame[c] += -dDelayed + mDelayed;   break;
-				case kRoleSurMono: frame[c] += mDelayed;               break;
-				}
-			}
-		}
-	}
+private:
+	DWORD m_mask;
+	win_audio::SurroundUpmix m_upmix;
 };
 
-// -----------------------------------------------------------------------------
-// Default render endpoint probe (the device XAudio2's default mastering voice
-// opens). Non-fatal: any failure leaves an empty name / unknown form factor.
-// Property keys are declared locally so no INITGUID / extra lib is needed.
-// -----------------------------------------------------------------------------
 namespace {
-const PROPERTYKEY kPkeyDeviceFriendlyName =
-	{ { 0xa45c254e, 0xdf1c, 0x4efd, { 0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0 } }, 14 };
-const PROPERTYKEY kPkeyEndpointFormFactor =
-	{ { 0x1da5d803, 0xd492, 0x4edd, { 0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e } }, 0 };
-
-struct EndpointInfo {
-	std::string name;
-	int formFactor = -1;   // EndpointFormFactor, -1 unknown
-};
-
-EndpointInfo QueryDefaultEndpoint()
+win_audio::EndpointInfo QueryDefaultEndpoint()
 {
-	EndpointInfo info;
-	IMMDeviceEnumerator* en = nullptr;
-	IMMDevice* dev = nullptr;
-	IPropertyStore* props = nullptr;
-	if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-	                               __uuidof(IMMDeviceEnumerator), (void**)&en)) &&
-	    SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev)) &&
-	    SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &props))) {
-		PROPVARIANT pv;
-		PropVariantInit(&pv);
-		if (SUCCEEDED(props->GetValue(kPkeyDeviceFriendlyName, &pv)) && pv.vt == VT_LPWSTR && pv.pwszVal) {
-			char utf8[512] = {};
-			if (WideCharToMultiByte(CP_UTF8, 0, pv.pwszVal, -1, utf8, (int)sizeof(utf8) - 1, nullptr, nullptr) > 0)
-				info.name = utf8;
-		}
-		PropVariantClear(&pv);
-		PropVariantInit(&pv);
-		if (SUCCEEDED(props->GetValue(kPkeyEndpointFormFactor, &pv)) && pv.vt == VT_UI4)
-			info.formFactor = (int)pv.ulVal;
-		PropVariantClear(&pv);
+	IMMDeviceEnumerator* enumerator = nullptr;
+	if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+	                            __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator))))
+		return {};
+
+	win_audio::EndpointInfo info;
+	IMMDevice* device = nullptr;
+	if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device))) {
+		info = win_audio::QueryEndpoint(device);
+		device->Release();
 	}
-	if (props) props->Release();
-	if (dev) dev->Release();
-	if (en) en->Release();
+	enumerator->Release();
 	return info;
-}
-
-const char* FormFactorName(int ff)
-{
-	switch (ff) {
-	case Speakers:                   return "Speakers";
-	case LineLevel:                  return "LineLevel";
-	case Headphones:                 return "Headphones";
-	case Headset:                    return "Headset";
-	case SPDIF:                      return "S/PDIF";
-	case DigitalAudioDisplayDevice:  return "HDMI/DisplayPort";
-	case RemoteNetworkDevice:        return "RemoteNetwork";
-	case UnknownDigitalPassthrough:  return "UnknownDigital";
-	default:                         return "unknown";
-	}
 }
 } // namespace
 
@@ -698,29 +458,15 @@ bool XAudio2Backend::Init(int rateHz, int fps)
 	// ---- Output mode (decided once) --------------------------------------
 	// audio_output has already been resolved by the emulator into speakers /
 	// hdmi_passthrough (aae_emulator.cpp); the raw value is only for the log.
-	const EndpointInfo ep = QueryDefaultEndpoint();
-	const int hdmiKey  = mixer_get_hdmi_passthrough();   // -1 auto, 0 off, 1 on
-	const int speakers = mixer_get_speaker_config();     // 0 follow device, 2, 6
-	const int audioOut = mixer_get_audio_output();       // 0 auto 1 soundbar 2 surround 3 stereo
+	const auto ep = QueryDefaultEndpoint();
+	const int hdmiKey = mixer_get_hdmi_passthrough();
+	const int speakers = mixer_get_speaker_config();
+	const int audioOut = mixer_get_audio_output();
 	static const char* const kOutNames[4] = { "auto", "soundbar", "surround", "stereo" };
-	const bool digitalEndpoint = (ep.formFactor == DigitalAudioDisplayDevice || ep.formFactor == SPDIF);
-	const bool headphones      = (ep.formFactor == Headphones || ep.formFactor == Headset);
-
-	enum class Mode { Soundbar, Stereo, Native } mode;
-	std::string why;
-	if (hdmiKey == 1) {
-		mode = Mode::Soundbar;
-		why = audioOut == 1 ? "forced by audio_output=soundbar" : "forced by hdmi_passthrough=1";
-	} else if (hdmiKey == -1 && digitalEndpoint) {
-		mode = Mode::Soundbar;
-		why = "endpoint is a digital HDMI/S-PDIF output";
-	} else if (speakers == 2) {
-		mode = Mode::Stereo;
-		why = audioOut == 3 ? "forced by audio_output=stereo" : "forced by speakers=2";
-	} else {
-		mode = Mode::Native;
-		why = audioOut == 2 ? "audio_output=surround, device layout" : "device layout";
-	}
+	using Mode = win_audio::OutputMode;
+	const auto policy = win_audio::ResolveOutput(ep, speakers, hdmiKey, audioOut);
+	const auto mode = policy.mode;
+	const bool digitalEndpoint = policy.digital, headphones = policy.headphones;
 
 	const UINT32 masterChannels = (mode == Mode::Native) ? XAUDIO2_DEFAULT_CHANNELS : 2;
 	HR(m_xaudio2->CreateMasteringVoice(&m_master, masterChannels, rateHz, 0, 0));
@@ -746,7 +492,7 @@ bool XAudio2Backend::Init(int rateHz, int fps)
 	}
 
 	const char* rawName = kOutNames[(audioOut >= 0 && audioOut <= 3) ? audioOut : 0];
-	const char* ffName  = FormFactorName(ep.formFactor);
+	const char* ffName  = win_audio::FormFactorName(ep.formFactor);
 	const char* epName  = ep.name.empty() ? "unknown" : ep.name.c_str();
 
 	// Master chain at Init: [tone, upmix?]. Tone is always first and always
@@ -785,21 +531,22 @@ bool XAudio2Backend::Init(int rateHz, int fps)
 		}
 		LOG_INFO("XAudio2: audio_output=%s -> SOUNDBAR (%s; endpoint '%s', form factor %s): "
 		         "mono sources widened for the TV/soundbar's own upmix, stereo PCM on FL/FR%s",
-		         rawName, why.c_str(), epName, ffName,
+		         rawName, policy.reason, epName, ffName,
 		         m_widenBus ? "" : " (voice widener unavailable)");
 	} else if (mode == Mode::Stereo) {
 		m_modeDesc = "STEREO";
 		LOG_INFO("XAudio2: audio_output=%s -> STEREO (%s; endpoint '%s', form factor %s): "
 		         "plain 2-channel output, no processing",
-		         rawName, why.c_str(), epName, ffName);
+		         rawName, policy.reason, epName, ffName);
 	} else {
 		// NATIVE: keep the OS layout. On a real >2 channel endpoint (not the
 		// 8-channel Windows Sonic for Headphones view of a headphone device)
 		// fill center/LFE/surrounds ourselves - the stock matrix leaves them empty.
 		if (m_output_channels > 2 && !headphones) {
-			auto* up = new UpmixXAPO();
-			if (UpmixXAPO::Resolve(m_output_channel_mask, m_output_channels, up->m_role)) {
-				m_upmix = up;   // keep our ref for ApplyMasterChain rebuilds
+			std::array<win_audio::Role, 8> roles{};
+			if (m_output_channels <= roles.size() &&
+			    win_audio::ResolveRoles(m_output_channel_mask, m_output_channels, roles.data())) {
+				m_upmix = new UpmixXAPO(m_output_channel_mask);   // keep our ref for chain rebuilds
 				if (FAILED(installInitChain())) {
 					LOG_ERROR("XAudio2: installing the surround upmix failed - fronts only");
 					m_upmix->Release();
@@ -809,7 +556,6 @@ bool XAudio2Backend::Init(int rateHz, int fps)
 			} else {
 				LOG_WARN("XAudio2: %u-channel layout (mask 0x%08X) not supported by the upmix - fronts only",
 					m_output_channels, m_output_channel_mask);
-				up->Release();
 			}
 			if (!m_upmix) installInitChain();   // tone only
 		} else {
@@ -835,7 +581,7 @@ bool XAudio2Backend::Init(int rateHz, int fps)
 
 		LOG_INFO("XAudio2: audio_output=%s -> NATIVE (%s; endpoint '%s', form factor %s): %u channels, mask 0x%08X, "
 		         "surround upmix %s",
-		         rawName, why.c_str(), epName, ffName, m_output_channels, m_output_channel_mask,
+		         rawName, policy.reason, epName, ffName, m_output_channels, m_output_channel_mask,
 		         m_upmix ? "ON (fronts untouched, center/LFE/surrounds added)"
 		                 : (headphones && m_output_channels > 2 ? "OFF (headphone endpoint)" : "OFF"));
 	}
@@ -1010,6 +756,7 @@ bool XAudio2Backend::CaptureStart(const char* path)
 	}
 
 	auto* xapo = new CaptureXAPO();
+	xapo->m_mask = m_output_channel_mask;
 	xapo->m_gain.store(GetMasterVolume(), std::memory_order_relaxed);
 	if (!xapo->StartFile(path, m_rate)) {
 		xapo->Release();
@@ -1198,14 +945,21 @@ bool XAudio2Backend::VoiceSetOutputMatrix(VoiceHandle* v, uint32_t srcChannels,
 }
 
 // -----------------------------------------------------------------------------
-// The Windows half of audio_backend.h's platform factory.
-//
-// This is the ONLY place in the Windows build that names XAudio2Backend.
-// mixer.cpp used to construct it directly, which meant portable mixer code
-// referred to a concrete Win32 type; it now calls create_audio_backend() and
-// never learns which backend it got.
+// The Windows implementation of the platform factory.
 // -----------------------------------------------------------------------------
+
+static bool use_wasapi = false;
+
+void audio_backend_select(const char* name)
+{
+	use_wasapi = name && _stricmp(name, "wasapi") == 0;
+	if (name && *name && !use_wasapi && _stricmp(name, "xaudio2") != 0)
+		LOG_WARN("Unknown audio_backend '%s'; using xaudio2", name);
+}
+
 std::unique_ptr<IAudioBackend> create_audio_backend()
 {
+	if (use_wasapi)
+		return std::make_unique<WasapiBackend>();
 	return std::make_unique<XAudio2Backend>();
 }

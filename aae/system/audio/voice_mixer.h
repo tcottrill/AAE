@@ -30,6 +30,7 @@ struct SoftVoice {
 	// Largest source channel count the stereo output matrix covers. Voices
 	// with more channels than this keep the default channel-for-channel map.
 	static constexpr uint32_t kMaxMatrixSrc = 8;
+	static constexpr uint32_t kMaxMatrixDst = 8;
 
 	std::vector<uint8_t> data;          // Backend-owned copy of the submitted PCM
 	uint32_t channels      = 1;
@@ -44,13 +45,10 @@ struct SoftVoice {
 	bool     exitLoopReq   = false;     // VoiceExitLoop: finish this pass, then stop
 	uint32_t buffersQueued = 0;
 
-	// Stereo output matrix (VoiceSetOutputMatrix): outGain[o][s] is the gain
-	// from source channel s to output channel o (0 = L, 1 = R). Only used when
-	// hasMatrix is set; otherwise a mono voice feeds every output channel and a
-	// multi-channel voice maps channel-for-channel (the default, and exactly
-	// what a mono L=R=1 or stereo identity matrix produces).
+	// Destination-major gains. Linux folds its device rows to stereo. WASAPI
+	// keeps the native speaker rows for positional sample voices.
 	bool     hasMatrix     = false;
-	float    outGain[2][kMaxMatrixSrc] = {};
+	float    outGain[kMaxMatrixDst][kMaxMatrixSrc] = {};
 };
 
 class VoiceMixer {
@@ -63,6 +61,10 @@ public:
 	// Sums every playing voice into `out` (interleaved int16), REPLACING its
 	// contents. frames = samples per channel.
 	void MixInto(int16_t* out, uint32_t frames);
+
+	// Writes normalized, unclipped interleaved voice samples before master gain.
+	// Returns the master gain captured under the same lock as the voice mix.
+	float MixIntoFloat(float* out, uint32_t frames);
 
 	void  SetMasterVolume(float linear);
 	float GetMasterVolume() const;
@@ -87,6 +89,10 @@ public:
 	                            const float* matrix,
 	                            const uint32_t* dstSpeakerBits, uint32_t dstBitCount);
 
+	// Store native speaker gains without folding. Caller holds LockVoices().
+	static bool SetOutputMatrix(SoftVoice& v, uint32_t srcChannels, uint32_t dstChannels,
+	                            const float* matrix);
+
 	// MUST be held by anything outside this class that touches a SoftVoice.
 	//
 	// The fields of a SoftVoice are written from the GAME thread - VoiceSubmit,
@@ -109,11 +115,12 @@ public:
 	}
 
 private:
+	void Accumulate(uint32_t frames);   // Caller holds m_lock.
 	MonoStereoWidth m_width;
 	std::vector<int32_t> m_mono;
 	mutable std::mutex m_lock;
 	std::vector<std::unique_ptr<SoftVoice>> m_voices;
-	std::vector<int32_t> m_acc;          // Reused accumulator, see MixInto
+	std::vector<int32_t> m_acc;          // Reused accumulator, see Accumulate
 	uint32_t m_outChannels = 2;
 	uint32_t m_outRate     = 44100;
 	// Placeholder only: mixer_init sets the real master (80% on the squared

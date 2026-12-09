@@ -228,8 +228,7 @@ endif()
 #     system/input/{rawinput,Joystick}.cpp and system/util/wintimer.cpp are
 #     the Win32 implementations of the Phase 3a/2 sys_window / sys_input /
 #     timer contracts - exactly the sketch in the task brief.
-#   - system/audio/xaudio2_backend.cpp is the IAudioBackend Win32
-#     implementation (also per the brief).
+#   - system/audio/xaudio2_backend.cpp selects between XAudio2 and WASAPI.
 #   - system/audio/audio_3d.cpp was NOT in the brief's sketch but belongs in
 #     the same bucket: it unconditionally includes <xaudio2.h>/<x3daudio.h>
 #     (or the redist equivalents under WIN7BUILD) with no portability guard,
@@ -328,6 +327,8 @@ if(WIN32)
         aae/system/input/pad_map.cpp
         aae/system/input/pad_db.cpp
         aae/system/audio/xaudio2_backend.cpp
+        aae/system/audio/wasapi_backend.cpp
+        aae/system/audio/voice_mixer.cpp
         aae/system/audio/wav_writer.cpp
         aae/system/audio/audio_3d.cpp
         aae/system/util/wintimer.cpp
@@ -338,7 +339,7 @@ if(WIN32)
     # travels with WIN7BUILD rather than living in this unconditional list.
     set(AAE_PLATFORM_DEFINES _WINDOWS
         _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
-    set(AAE_PLATFORM_LIBS opengl32)
+    set(AAE_PLATFORM_LIBS opengl32 glu32)
 
     # aae/aae.vcxproj pulls XAudio2 in via the Microsoft.XAudio2.Redist NuGet
     # package (packages/Microsoft.XAudio2.Redist.1.2.13). Its .targets file
@@ -546,8 +547,8 @@ endif()
 list(LENGTH AAE_COMMON_SOURCES _aae_common_count)
 list(LENGTH AAE_PLATFORM_SOURCES _aae_platform_count)
 math(EXPR _aae_exe_count "${_aae_common_count} + ${_aae_platform_count}")
-if(WIN32 AND NOT _aae_exe_count EQUAL 72)
-    message(FATAL_ERROR "aae executable source count is ${_aae_exe_count} (common=${_aae_common_count} + platform=${_aae_platform_count}), expected 72 on Windows - it has drifted from aae/aae.vcxproj's <ClCompile> list. Anything that moves between aae.vcxproj and aae_core.vcxproj must move between AAE_COMMON_SOURCES and AAE_CORE_SOURCES here too.")
+if(WIN32 AND NOT _aae_exe_count EQUAL 75)
+    message(FATAL_ERROR "aae executable source count is ${_aae_exe_count} (common=${_aae_common_count} + platform=${_aae_platform_count}), expected 75 on Windows - it has drifted from aae/aae.vcxproj's <ClCompile> list. Anything that moves between aae.vcxproj and aae_core.vcxproj must move between AAE_COMMON_SOURCES and AAE_CORE_SOURCES here too.")
 endif()
 
 # =============================================================================
@@ -653,6 +654,13 @@ if(UNIX AND NOT APPLE AND NOT AAE_EXCLUDE_FROM_ALL)
 endif()
 
 add_executable(aae ${AAE_EXCLUDE_FROM_ALL} ${AAE_COMMON_SOURCES} ${AAE_PLATFORM_SOURCES})
+if(WIN32)
+    target_sources(aae PRIVATE
+        aae/system/audio/wasapi_backend.h
+        aae/system/audio/software_voice_backend.h
+        aae/system/audio/windows_audio_output.h
+        aae/system/audio/async_wav_capture.h)
+endif()
 if(NOT WIN32)
     # Generated OpenGL loader, portable part (Windows has it in AAE_PLATFORM_SOURCES).
     target_sources(aae PRIVATE aae/system/graphics/aae_gl.c)
@@ -1062,6 +1070,8 @@ set(AAE_AUDIOTEST_SOURCES
 if(WIN32)
     list(APPEND AAE_AUDIOTEST_SOURCES
         aae/system/audio/xaudio2_backend.cpp
+        aae/system/audio/wasapi_backend.cpp
+        aae/system/audio/voice_mixer.cpp
         aae/system/audio/wav_writer.cpp
         aae/system/audio/audio_3d.cpp)
 else()

@@ -1,10 +1,10 @@
-// -----------------------------------------------------------------------------
-// AAE (Another Arcade Emulator) - 6502 CPU Core
-//
-// This file is part of the AAE project and is released under The Unlicense.
-// You are free to use, modify, and distribute this software without restriction.
-// See <http://unlicense.org/> for details.
-// -----------------------------------------------------------------------------
+//==========================================================================
+// AAE - Another Arcade Emulator
+// Copyright (C) 2015-2026 Tim Cottrill - GNU GPL v3 or later.
+//==========================================================================
+// cpu_6502.cpp - 6502 CPU core: NMOS 6502, 65C02, NES 2A03 and 6510.
+// Origins, usage and history are in cpu_6502.h.
+//==========================================================================
 
 #include <stdio.h>
 #include <cstring> // Required for memcpy
@@ -39,6 +39,31 @@ static const char* mnemonics[256] = {
 	"CPX","SBC","NOP","ISC","CPX","SBC","INC","ISC","INX","SBC","NOP","SBC","CPX","SBC","INC","ISC", // E0-EF
 	"BEQ","SBC","KIL","ISC","NOP","SBC","INC","ISC","SED","SBC","NOP","ISC","NOP","SBC","INC","ISC"  // F0-FF
 };
+
+// 65C02 (WDC/Rockwell) names. Reserved opcodes are NOPs of various lengths.
+static const char* mnemonics_65c02[256] = {
+	"BRK","ORA","NOP","NOP","TSB","ORA","ASL","RMB0","PHP","ORA","ASL","NOP","TSB","ORA","ASL","BBR0", // 00-0F
+	"BPL","ORA","ORA","NOP","TRB","ORA","ASL","RMB1","CLC","ORA","INC","NOP","TRB","ORA","ASL","BBR1", // 10-1F
+	"JSR","AND","NOP","NOP","BIT","AND","ROL","RMB2","PLP","AND","ROL","NOP","BIT","AND","ROL","BBR2", // 20-2F
+	"BMI","AND","AND","NOP","BIT","AND","ROL","RMB3","SEC","AND","DEC","NOP","BIT","AND","ROL","BBR3", // 30-3F
+	"RTI","EOR","NOP","NOP","NOP","EOR","LSR","RMB4","PHA","EOR","LSR","NOP","JMP","EOR","LSR","BBR4", // 40-4F
+	"BVC","EOR","EOR","NOP","NOP","EOR","LSR","RMB5","CLI","EOR","PHY","NOP","NOP","EOR","LSR","BBR5", // 50-5F
+	"RTS","ADC","NOP","NOP","STZ","ADC","ROR","RMB6","PLA","ADC","ROR","NOP","JMP","ADC","ROR","BBR6", // 60-6F
+	"BVS","ADC","ADC","NOP","STZ","ADC","ROR","RMB7","SEI","ADC","PLY","NOP","JMP","ADC","ROR","BBR7", // 70-7F
+	"BRA","STA","NOP","NOP","STY","STA","STX","SMB0","DEY","BIT","TXA","NOP","STY","STA","STX","BBS0", // 80-8F
+	"BCC","STA","STA","NOP","STY","STA","STX","SMB1","TYA","STA","TXS","NOP","STZ","STA","STZ","BBS1", // 90-9F
+	"LDY","LDA","LDX","NOP","LDY","LDA","LDX","SMB2","TAY","LDA","TAX","NOP","LDY","LDA","LDX","BBS2", // A0-AF
+	"BCS","LDA","LDA","NOP","LDY","LDA","LDX","SMB3","CLV","LDA","TSX","NOP","LDY","LDA","LDX","BBS3", // B0-BF
+	"CPY","CMP","NOP","NOP","CPY","CMP","DEC","SMB4","INY","CMP","DEX","WAI","CPY","CMP","DEC","BBS4", // C0-CF
+	"BNE","CMP","CMP","NOP","NOP","CMP","DEC","SMB5","CLD","CMP","PHX","STP","NOP","CMP","DEC","BBS5", // D0-DF
+	"CPX","SBC","NOP","NOP","CPX","SBC","INC","SMB6","INX","SBC","NOP","NOP","CPX","SBC","INC","BBS6", // E0-EF
+	"BEQ","SBC","SBC","NOP","NOP","SBC","INC","SMB7","SED","SBC","PLX","NOP","NOP","SBC","INC","BBS7"  // F0-FF
+};
+
+static const char* mnemonic_for(CpuModel model, uint8_t op)
+{
+	return model == CPU_CMOS_65C02 ? mnemonics_65c02[op] : mnemonics[op];
+}
 
 // -----------------------------------------------------------------------------
 // Initial Opcode Table
@@ -499,8 +524,10 @@ void cpu_6502::init6502(uint16_t addrmaskval, CpuModel model)
 	// 3. Apply NES 2A03 Specific Patches (BCD Disable)
 	if (cpu_model == CPU_NES_2A03)
 	{
-		static const uint8_t adc_ops[] = { 0x61, 0x65, 0x69, 0x6D, 0x71, 0x72, 0x75, 0x79, 0x7D };
-		static const uint8_t sbc_ops[] = { 0xE1, 0xE5, 0xE9, 0xED, 0xF1, 0xF2, 0xF5, 0xF9, 0xFD };
+		// The 2A03 is an NMOS core without decimal mode. $72 and $F2 are JAM on it
+		// (ADC/SBC (zp) exist only on the 65C02), and the undocumented $EB is SBC #imm.
+		static const uint8_t adc_ops[] = { 0x61, 0x65, 0x69, 0x6D, 0x71, 0x75, 0x79, 0x7D };
+		static const uint8_t sbc_ops[] = { 0xE1, 0xE5, 0xE9, 0xEB, 0xED, 0xF1, 0xF5, 0xF9, 0xFD };
 		static const uint8_t rra_ops[] = { 0x63, 0x67, 0x6F, 0x73, 0x77, 0x7B, 0x7F };
 		static const uint8_t isc_ops[] = { 0xE3, 0xE7, 0xEF, 0xF3, 0xF7, 0xFB, 0xFF };
 
@@ -735,7 +762,10 @@ void cpu_6502::reset6502()
 
 	PC = PPC = 0;
 	_irqPending = 0;
-	clocktickstotal = 0;
+	// clocktickstotal is NOT cleared here (init6502 does it). A reset raised
+	// mid-slice - a watchdog from a handler or timer callback - must keep the
+	// cycles this slice already ran: the timers were charged for them, and
+	// cpu_exec_now() reads the total after exec6502() to advance the frame.
 	clockticks6502 = 0;   // untimed host initialization; reset_bus6502() is the timed one
 
 	S = 0xFF;
@@ -1106,6 +1136,7 @@ int cpu_6502::step6502()
 		PPC = PC;
 		opcode = fetch_cycle(PC++);
 		P |= F_T;
+		if (instruction_profile_enabled) ++instruction_count[opcode];
 
 		if (debug) {
 			int bytes = 0;
@@ -2784,12 +2815,12 @@ void cpu_6502::las6502()
 
 void cpu_6502::log_instruction_usage()
 {
-	LOG_INFO("Instruction Usage This Frame:");
+	LOG_INFO("6502 CPU %d instruction usage:", cpu_num);
 	for (int i = 0; i < 256; ++i)
 	{
 		if (instruction_count[i] > 0)
 		{
-			LOG_INFO("Opcode %02X (%s): %llu", i, mnemonics[i], instruction_count[i]);
+			LOG_INFO("Opcode %02X (%s): %llu", i, mnemonic_for(cpu_model, (uint8_t)i), instruction_count[i]);
 		}
 	}
 }
@@ -2799,76 +2830,114 @@ void cpu_6502::reset_instruction_counts()
 	std::fill(std::begin(instruction_count), std::end(instruction_count), 0);
 }
 
+// -----------------------------------------------------------------------------
+// Disassemble every instruction that starts in [start, end], one per line:
+// "2000: A9 44    LDA  #$44". The last instruction may run past end.
+// -----------------------------------------------------------------------------
+std::string cpu_6502::disassemble_range(uint16_t start, uint16_t end)
+{
+	std::string out;
+	char addr[8];
+	unsigned pc = start;
+	while (pc <= end)
+	{
+		int bytes = 1;
+		const std::string text = disassemble(static_cast<uint16_t>(pc), &bytes);
+		snprintf(addr, sizeof(addr), "%04X: ", pc);
+		out += addr;
+		out += text;
+		out += '\n';
+		pc += bytes;
+	}
+	return out;
+}
+
+// Same listing, written to the log one line at a time.
+void cpu_6502::dump_disassembly(uint16_t start, uint16_t end)
+{
+	LOG_INFO("6502 CPU %d disassembly $%04X-$%04X", cpu_num, start, end);
+	unsigned pc = start;
+	while (pc <= end)
+	{
+		int bytes = 1;
+		const std::string text = disassemble(static_cast<uint16_t>(pc), &bytes);
+		LOG_INFO("%04X: %s", pc, text.c_str());
+		pc += bytes;
+	}
+}
+
+// -----------------------------------------------------------------------------
+// Disassemble one instruction at pc.
+//
+// Length and operand syntax come from this CPU's own opcode_table, so the
+// text always agrees with what step6502() would execute for the selected
+// model (NMOS with undocumented opcodes, 65C02, 2A03, 6510). Only the bytes
+// that belong to the instruction are read, the same ones the CPU would fetch.
+//
+// Output: "A9 44    LDA  #$44", "BD 00 20 LDA  $2000,X", "0A       ASL  A".
+// BRK reports two bytes: the opcode and the padding byte the CPU skips.
+// -----------------------------------------------------------------------------
 std::string cpu_6502::disassemble(uint16_t pc, int* bytesUsed)
 {
-	static const uint8_t length[256] = {
-		2,2,1,1,2,2,2,1,1,2,1,1,3,3,3,1,  // 00-0F
-		2,2,2,1,2,2,2,1,1,3,1,1,3,3,3,1,  // 10-1F
-		3,2,1,1,2,2,2,1,1,2,1,1,3,3,3,1,  // 20-2F
-		2,2,2,1,2,2,2,1,1,3,1,1,3,3,3,1,  // 30-3F
-		1,2,1,1,1,2,2,1,1,2,1,1,3,3,3,1,  // 40-4F
-		2,2,2,1,1,2,2,1,1,3,1,1,1,3,3,1,  // 50-5F
-		1,2,1,1,2,2,2,1,1,2,1,1,3,3,3,1,  // 60-6F
-		2,2,2,1,2,2,2,1,1,3,1,1,3,3,3,1,  // 70-7F
-		2,2,1,1,2,2,2,1,1,2,1,1,3,3,3,1,  // 80-8F
-		2,2,2,1,2,2,2,1,1,3,1,1,3,3,3,1,  // 90-9F
-		2,2,2,1,2,2,2,1,1,2,1,1,3,3,3,1,  // A0-AF
-		2,2,1,1,2,2,2,1,1,3,1,1,3,3,3,1,  // B0-BF
-		2,2,1,1,2,2,2,1,1,2,1,1,3,3,3,1,  // C0-CF
-		2,2,2,1,1,2,2,1,1,3,1,1,3,3,3,1,  // D0-DF
-		2,2,1,2,2,2,2,2,1,2,1,2,3,3,3,3,  // E0-EF
-		2,2,2,2,2,2,2,2,1,3,1,3,3,3,3,3   // F0-FF
-	};
+	const uint8_t op = readop(pc);
+	const auto mode = opcode_table[op].addressing_mode;
+	const bool cmos = cpu_model == CPU_CMOS_65C02;
 
-	char buffer[64] = {};
-	uint8_t opcode = readop(pc);
-	uint8_t op1 = readop(pc + 1);
-	uint8_t op2 = readop(pc + 2);
+	int len = 1;
+	if (mode == &cpu_6502::implied6502)
+		len = (op == 0x00) ? 2 : 1;
+	else if (mode == &cpu_6502::abs6502 || mode == &cpu_6502::abs_jsr6502 ||
+		mode == &cpu_6502::absx6502 || mode == &cpu_6502::absy6502 ||
+		mode == &cpu_6502::indirect6502 || mode == &cpu_6502::indabsx6502 ||
+		mode == &cpu_6502::zprel6502)
+		len = 3;
+	else
+		len = 2;
 
-	switch (length[opcode])
-	{
-	case 1:
-		snprintf(buffer, sizeof(buffer), "%02X       %-4s", opcode, mnemonics[opcode]);
-		break;
+	const uint8_t b1 = len >= 2 ? readop(static_cast<uint16_t>(pc + 1)) : 0;
+	const uint8_t b2 = len >= 3 ? readop(static_cast<uint16_t>(pc + 2)) : 0;
+	const unsigned word = b1 | (b2 << 8);
 
-	case 2:
-		if ((opcode & 0x1F) == 0x10) // branch instructions
-		{
-			int8_t offset = static_cast<int8_t>(op1);
-			uint16_t target = pc + 2 + offset;
-			snprintf(buffer, sizeof(buffer), "%02X %02X    %-4s $%04X", opcode, op1, mnemonics[opcode], target);
-		}
-		else
-		{
-			snprintf(buffer, sizeof(buffer), "%02X %02X    %-4s $%02X", opcode, op1, mnemonics[opcode], op1);
-		}
-		break;
-
-	case 3:
-	{
-		uint16_t addr = static_cast<uint16_t>(op1) | (static_cast<uint16_t>(op2) << 8);
-		if (opcode == 0x4C || opcode == 0x20) // JMP abs, JSR abs
-		{
-			snprintf(buffer, sizeof(buffer), "%02X %02X %02X %-4s $%04X", opcode, op1, op2, mnemonics[opcode], addr);
-		}
-		else if (opcode == 0x6C) // JMP (indirect)
-		{
-			snprintf(buffer, sizeof(buffer), "%02X %02X %02X %-4s ($%04X)", opcode, op1, op2, mnemonics[opcode], addr);
-		}
-		else
-		{
-			snprintf(buffer, sizeof(buffer), "%02X %02X %02X %-4s $%02X%02X", opcode, op1, op2, mnemonics[opcode], op2, op1);
-		}
-		break;
+	char operand[24] = {};
+	if (mode == &cpu_6502::implied6502) {
+		// Accumulator forms of the shifts, plus the 65C02's INC A / DEC A.
+		if (op == 0x0a || op == 0x2a || op == 0x4a || op == 0x6a ||
+			(cmos && (op == 0x1a || op == 0x3a)))
+			snprintf(operand, sizeof(operand), "A");
 	}
+	else if (mode == &cpu_6502::immediate6502) snprintf(operand, sizeof(operand), "#$%02X", b1);
+	else if (mode == &cpu_6502::zp6502)        snprintf(operand, sizeof(operand), "$%02X", b1);
+	else if (mode == &cpu_6502::zpx6502)       snprintf(operand, sizeof(operand), "$%02X,X", b1);
+	else if (mode == &cpu_6502::zpy6502)       snprintf(operand, sizeof(operand), "$%02X,Y", b1);
+	else if (mode == &cpu_6502::indx6502)      snprintf(operand, sizeof(operand), "($%02X,X)", b1);
+	else if (mode == &cpu_6502::indy6502)      snprintf(operand, sizeof(operand), "($%02X),Y", b1);
+	else if (mode == &cpu_6502::indzp6502)     snprintf(operand, sizeof(operand), "($%02X)", b1);
+	else if (mode == &cpu_6502::abs6502 || mode == &cpu_6502::abs_jsr6502)
+		snprintf(operand, sizeof(operand), "$%04X", word);
+	else if (mode == &cpu_6502::absx6502)      snprintf(operand, sizeof(operand), "$%04X,X", word);
+	else if (mode == &cpu_6502::absy6502)      snprintf(operand, sizeof(operand), "$%04X,Y", word);
+	else if (mode == &cpu_6502::indirect6502)  snprintf(operand, sizeof(operand), "($%04X)", word);
+	else if (mode == &cpu_6502::indabsx6502)   snprintf(operand, sizeof(operand), "($%04X,X)", word);
+	else if (mode == &cpu_6502::relative6502)
+		snprintf(operand, sizeof(operand), "$%04X",
+			static_cast<uint16_t>(pc + 2 + static_cast<int8_t>(b1)));
+	else if (mode == &cpu_6502::zprel6502)     // BBRn/BBSn: zero page address, branch target
+		snprintf(operand, sizeof(operand), "$%02X,$%04X", b1,
+			static_cast<uint16_t>(pc + 3 + static_cast<int8_t>(b2)));
 
-	default:
-		snprintf(buffer, sizeof(buffer), "%02X       ???", opcode);
-		break;
-	}
+	char hex[12];
+	if (len == 1)      snprintf(hex, sizeof(hex), "%02X      ", op);
+	else if (len == 2) snprintf(hex, sizeof(hex), "%02X %02X   ", op, b1);
+	else               snprintf(hex, sizeof(hex), "%02X %02X %02X", op, b1, b2);
+
+	char buffer[64];
+	if (operand[0])
+		snprintf(buffer, sizeof(buffer), "%s %-4s %s", hex, mnemonic_for(cpu_model, op), operand);
+	else
+		snprintf(buffer, sizeof(buffer), "%s %s", hex, mnemonic_for(cpu_model, op));
 
 	if (bytesUsed)
-		*bytesUsed = length[opcode];
+		*bytesUsed = len;
 
 	return std::string(buffer);
 }

@@ -157,6 +157,7 @@
 #include <thread>
 #include <condition_variable>
 #include <chrono>
+#include <climits>
 #include <unordered_map>
 #include <utility>
 #include <deque>
@@ -184,8 +185,17 @@
 // macro, so it was the last Windows-ism in this file - never invoked, and
 // removed with the guard above rather than left as a trap.)
 
-//#define OGG_DECODE
-//#define MP3_DECODE
+// OGG and MP3 loading switch on when their decoders sit on the include path
+// (stb_vorbis.h plus stb_vorbis.c in the build; minimp3.h and minimp3_ex.h).
+// A program without those files, such as AAE, loads WAV only. Define
+// AUDIO_NO_OGG or AUDIO_NO_MP3 to leave one out even when its files are there.
+#if !defined(OGG_DECODE) && !defined(AUDIO_NO_OGG) && __has_include("stb_vorbis.h")
+#define OGG_DECODE
+#endif
+#if !defined(MP3_DECODE) && !defined(AUDIO_NO_MP3) && \
+    __has_include("minimp3.h") && __has_include("minimp3_ex.h")
+#define MP3_DECODE
+#endif
 
 #ifdef OGG_DECODE
 #include "stb_vorbis.h"
@@ -1706,12 +1716,18 @@ static void SetPan(VoiceHandle* voice, int panByte)
 		m[srcCh * 0 + 0] = 1.0f;                  // src 0 -> dst 0 (FL)
 		if (dstCh >= 2) m[srcCh * 1 + 0] = 1.0f;  // src 0 -> dst 1 (FR)
 	}
-	else if (srcCh == 2 && dstCh >= 2) {
+	else if (srcCh == 2) {
 		// Stereo balance to front L / front R using equal-power gains.
 		float gL = 1.0f, gR = 1.0f;
 		mixer_pan_gains(panByte, gL, gR);
-		m[srcCh * 0 + 0] = gL; // src 0 (L) -> dst 0 (FL)
-		m[srcCh * 1 + 1] = gR; // src 1 (R) -> dst 1 (FR)
+		if (dstCh == 1) {
+			// Fold both sides to a mono endpoint, preserving the pan balance.
+			m[0] = gL * 0.70710678f;
+			m[1] = gR * 0.70710678f;
+		} else {
+			m[0] = gL;          // src L -> FL
+			m[srcCh + 1] = gR;  // src R -> FR
+		}
 	}
 	else {
 		// Unusual source layout: identity over min(src, dst), rest silent.
@@ -3097,19 +3113,31 @@ int processOggDataBuffer(const unsigned char* buffer, size_t bufferSize, SAMPLE*
 	audioFile->fx.cb_size = 0;
 
 	// Total frames (per-channel samples), then convert to interleaved sample count
-	const int totalFrames = stb_vorbis_stream_length_in_samples(vorbis);
-	const size_t totalSamples = static_cast<size_t>(totalFrames) * info.channels;
+	const size_t totalFrames = stb_vorbis_stream_length_in_samples(vorbis);
+	const size_t totalSamples = totalFrames * info.channels;
+	if (totalSamples == 0 || totalSamples > INT_MAX) {
+		LOG_ERROR("OGG decode failed: empty or oversized stream.");
+		stb_vorbis_close(vorbis);
+		return -1;
+	}
+
+	// Value-initialized, so a stream that ends early leaves silence.
+	auto pcm = std::make_unique<int16_t[]>(totalSamples);
+
+	// The last argument is the buffer size in shorts, not frames: passing the
+	// frame count decodes only half of a stereo file. Returns frames decoded.
+	const int decodedFrames = stb_vorbis_get_samples_short_interleaved(
+		vorbis, info.channels, pcm.get(), static_cast<int>(totalSamples));
+	stb_vorbis_close(vorbis);
+	if (decodedFrames <= 0) {
+		LOG_ERROR("OGG decode failed: no samples decoded.");
+		return -1;
+	}
 
 	audioFile->dataSize = totalSamples * sizeof(int16_t);
-	audioFile->data16 = std::make_unique<int16_t[]>(totalSamples);
+	audioFile->data16 = std::move(pcm);
 	audioFile->buffer = audioFile->data16.get();
 	audioFile->sampleCount = static_cast<uint32_t>(totalSamples);
-
-	// IMPORTANT: pass "frames" (per-channel count), not interleaved total samples
-	stb_vorbis_get_samples_short_interleaved(vorbis, info.channels,
-		audioFile->data16.get(), totalFrames);
-
-	stb_vorbis_close(vorbis);
 	return 0;
 }
 #endif

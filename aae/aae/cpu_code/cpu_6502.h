@@ -1,48 +1,47 @@
-// -----------------------------------------------------------------------------
-// AAE (Another Arcade Emulator) - 6502 CPU Core
+//==========================================================================
+// AAE - Another Arcade Emulator
+// Copyright (C) 2015-2026 Tim Cottrill - GNU GPL v3 or later.
+//==========================================================================
+// cpu_6502.h - 6502 CPU core: NMOS 6502, 65C02, NES 2A03 and 6510.
 //
-// This file is part of the AAE project and is released under The Unlicense.
-// You are free to use, modify, and distribute this software without restriction.
-// See <http://unlicense.org/> for details.
-//
-// Origins and Contributions:
+// Origins and contributions:
 //   - Original 6502 CPU core by Neil Bradley, adapted from unnamed web sources.
-//   - ADC and SBC algorithms from M.A.M.E. (c) 1998-2000 Juergen Buchmueller.
-//   - Timing tables and stack logic adapted from FakeNes.
-//   - Modern C++ refactor and extensions by TC (2015-2025) for AAE compatibility.
-//   - Additional documentation and cleanup assisted by ChatGPT and Gemini Pro 3 and Claude.ai.
+//   - C++ rewrite and extensions by Tim Cottrill (2015-2026) for AAE.
+//   - Documentation, tests and cleanup assisted by ChatGPT, Gemini and Claude.
 //
-// This version retains functional and timing accuracy, supports profiling and
-// debugging, and integrates mostly with legacy MAME-style emulation systems.
-// 6510 USAGE NOTE:
-// 1. Create the CPU
-// cpu = new cpu_6502(mem, read_handlers, write_handlers, 0xFFFF, 0, CPU_6510);
-// 2. Define a static callback to handle ROM Banking
-// static void c64_banking_callback(uint8_t data, uint8_t dir) {
-// Bits 0, 1, 2 of 'data' usually control BASIC, KERNAL, and I/O visibility
-// update_memory_map(data);
-// 3. Register it
-// cpu->set_6510_port_callback(c64_banking_callback);
-// -----------------------------------------------------------------------------
-
-// Notes
-// 11/22/24 added undoucumented isb opcode, will work to add the rest later.
-// 12/28/24 Rewrote the main loop to resolve an issue with the cycle counting being consistently undereported.
-// 01/03/25 Discovered an edge case where clocktickstotal was not being set to zero at init, causing an immediate crash.
-// 01/09/25 Changed clocktickstotal again to be set to zero at init, not reset. When a cpu was reset mid-frame, it was throwing the timing count off.
-// 06/29/25 Added IRQ after CLI check, added new dissassembler, code cleanup
-// 06/30/25 Added the most commonly used undocumented instructions, and hopefully adjusted the timing table to match. These are totally unverified.
-// For your own usage, just undefine USING_AAE_EMU
-// 07/01/25 Moved the stack operations back to not using the Memory Handlers. This was a good speed up and did not affect Major Havoc.
-// I left the old code commented out, just in case.
-// 09/01/25 Fixed a newly introduced BCD bug in SBC  if (hi & 0x0100) hi -= 0x60;  // <-- high-digit BCD adjust
-// Updated ABC and SBC code to handle NMOS edge cases.
-// Rewrote the IRQ after CLI handling to work correctly.
-// Doubled down on my targeted NMOS first support, added some undocumented upcodes.
-// Updated (again) changed the ADC/SBC code.
-// cpu_6502.cpp
-// 01/18/2025 Partial Re-Write with claude.ai. Corrected all documented and undocumented instructions. Added 65C02 Support, 6510 Support
-// and 2A03 support. Passes both NMOS and CMOS Klaus Tests. Added IRQ_HOLD for Emulators that need it like the Commodore PET. Default is pulse.
+// Cycle counts come from the bus cycles each instruction performs (there is
+// no per-opcode timing table). Checked with Klaus Dormann's 6502 and 65C02
+// functional tests and the programs in cpu_code/tests.
+//
+// 6510 usage:
+//   1. Create the CPU:
+//        cpu = new cpu_6502(mem, read_handlers, write_handlers, 0xFFFF, 0, CPU_6510);
+//   2. Write a callback for ROM banking. Bits 0-2 of 'data' usually control
+//      BASIC, KERNAL and I/O visibility:
+//        static void c64_banking_callback(uint8_t data, uint8_t dir) { update_memory_map(data); }
+//   3. Register it:
+//        cpu->set_6510_port_callback(c64_banking_callback);
+//
+// History
+// 11/22/24 Added the undocumented ISB opcode.
+// 12/28/24 Rewrote the main loop: cycle counts were consistently under-reported.
+// 01/03/25 clocktickstotal was not zeroed at init, causing an immediate crash.
+// 01/09/25 clocktickstotal is zeroed at init, not at reset: a CPU reset mid-frame
+//          threw the timing count off.
+// 06/29/25 IRQ check after CLI, new disassembler, code cleanup.
+// 06/30/25 Added the most commonly used undocumented instructions.
+// 07/01/25 Stack operations bypass the memory handlers (faster; Major Havoc unaffected).
+// 09/01/25 Fixed a BCD bug in SBC; ADC/SBC handle the NMOS edge cases; reworked the
+//          IRQ-after-CLI handling; more undocumented opcodes.
+// 01/18/26 Partial rewrite: all documented and undocumented instructions corrected;
+//          65C02, 6510 and 2A03 support; IRQ_HOLD for machines that need it (default
+//          is pulse). Passes the NMOS and CMOS Klaus tests.
+// 09/22/26 Bus-cycle core: every cycle is a real bus access, with an optional
+//          per-cycle callback, pin-level IRQ/NMI lines and handler wait states.
+// 12/08/26 Disassembler follows the opcode table per model and gained a range dump;
+//          the instruction profiler counts; reset keeps the slice's tick count;
+//          on the 2A03, $72/$F2 are JAM and $EB subtracts in binary only.
+//==========================================================================
 
 #ifndef _6502_H_
 #define _6502_H_
@@ -175,6 +174,8 @@ public:
 
 	// -------------------------------------------------------------------------
 	// Instruction Usage Profiler
+	// Set instruction_profile_enabled, run, then log_instruction_usage() lists
+	// how often each opcode executed since reset_instruction_counts().
 	// -------------------------------------------------------------------------
 	uint64_t instruction_count[256] = { 0 };
 	bool instruction_profile_enabled = false;
@@ -211,6 +212,10 @@ public:
 	void mame_memory_handling(bool s) { mmem = s; }
 	void log_unhandled_rw(bool s) { log_debug_rw = s; }
 	std::string disassemble(uint16_t pc, int* bytesUsed = nullptr);
+	// Listing of every instruction that starts in [start, end], one per line
+	// ("2000: A9 44    LDA  #$44"); dump_disassembly writes the same to the log.
+	std::string disassemble_range(uint16_t start, uint16_t end);
+	void dump_disassembly(uint16_t start, uint16_t end);
 
 	// -------------------------------------------------------------------------
 	// Stack operations
